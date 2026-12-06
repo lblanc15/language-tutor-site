@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import Link from "next/link";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -88,7 +89,7 @@ const faqs = [
     title: "How can I enroll?",
     desc: (
       <>
-        To enroll please fill out our enrollment form: <a className="text-destructive/60 font-semibold" href="https://forms.gle/MfadAgmc2uE2QqL27" target="_blank" rel="noopener noreferrer">https://forms.gle/MfadAgmc2uE2QqL27</a> or send us a message at: <a className="text-destructive/60 font-semibold" href="https://www.facebook.com/ricospanishacademy" target="_blank" rel="noopener noreferrer">https://www.facebook.com/ricospanishacademy</a>
+        To enroll, please fill out our <Link className="text-destructive/60 font-semibold" href="/enrollment">enrollment form</Link> or send us a message at: <a className="text-destructive/60 font-semibold" href="https://www.facebook.com/ricospanishacademy" target="_blank" rel="noopener noreferrer">https://www.facebook.com/ricospanishacademy</a>
       </>
     )
   },

@@ -16,7 +16,7 @@ export const Hero = () => {
         <p className="text-xl font-bold tracking-wide text-blue-950 mb-4">Practical. Effective. Personal.</p>
         <p className="max-w-lg mb-8">Online Spanish classes for Filipino learners who want to build confidence and open doors to more opportunities.</p>
         <div className="flex gap-2">
-          <Link href="https://forms.gle/MfadAgmc2uE2QqL27" target="_blank">
+          <Link href="/enrollment">
             <Button className="font-body text-xs px-8 font-bold w-full md:w-64 py-5  bg-red-800 hover:bg-red-500 text-white" size="lg">Enroll now</Button>
           </Link>
         </div>
