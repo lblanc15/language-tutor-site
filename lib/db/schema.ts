@@ -5,6 +5,8 @@ export type ContactSubmissionStatus = (typeof contactSubmissionStatus)[number];
 
 export const enrollmentSubmissionStatus = ["NEW", "CONTACTED", "ENROLLED", "ARCHIVED"] as const;
 export type EnrollmentSubmissionStatus = (typeof enrollmentSubmissionStatus)[number];
+export const enrollmentRequestStatus = enrollmentSubmissionStatus;
+export type EnrollmentRequestStatus = EnrollmentSubmissionStatus;
 
 export const contactSubmissions = sqliteTable(
   "contact_submissions",
@@ -82,6 +84,41 @@ export const enrollmentSubmissions = sqliteTable(
   ],
 );
 
+export const enrollmentRequests = sqliteTable(
+  "enrollment_requests",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    fullName: text("full_name").notNull(),
+    email: text("email").notNull(),
+    mobile: text("mobile").notNull(),
+    province: text("province").notNull(),
+    cityMunicipality: text("city_municipality").notNull(),
+    facebook: text("facebook").notNull(),
+    currentStatus: text("current_status", { enum: ["student", "working", "others"] }).notNull(),
+    otherStatusDetails: text("other_status_details"),
+    occupation: text("occupation"),
+    school: text("school"),
+    proficiency: text("proficiency", { enum: ["a0", "a1", "a2", "refresher"] }).notNull(),
+    learningGoal: text("learning_goal", { enum: ["career", "travel", "abroad", "hobby", "other"] }).notNull(),
+    studiedSpanish: integer("studied_spanish", { mode: "boolean" }).notNull(),
+    studyDetails: text("study_details"),
+    schedule: text("schedule").notNull(),
+    tuitionPlan: text("tuition_plan").notNull(),
+    tuitionRate: integer("tuition_rate").notNull(),
+    paymentMethod: text("payment_method").notNull(),
+    leadSource: text("lead_source").notNull(),
+    contactMethod: text("contact_method").notNull(),
+    notes: text("notes"),
+    status: text("status", { enum: enrollmentRequestStatus }).notNull().default("NEW"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("enrollment_requests_created_at_idx").on(table.createdAt),
+    index("enrollment_requests_status_idx").on(table.status),
+  ],
+);
+
 export type ContactSubmission = typeof contactSubmissions.$inferSelect;
 export type NewContactSubmission = typeof contactSubmissions.$inferInsert;
 export type ContactInquiryTopic = typeof contactInquiryTopics.$inferSelect;
@@ -89,3 +126,5 @@ export type ContactSubmissionReplyRecord = typeof contactSubmissionReplies.$infe
 export type AdminEmailSettings = typeof adminEmailSettings.$inferSelect;
 export type EnrollmentSubmission = typeof enrollmentSubmissions.$inferSelect;
 export type NewEnrollmentSubmission = typeof enrollmentSubmissions.$inferInsert;
+export type EnrollmentRequest = typeof enrollmentRequests.$inferSelect;
+export type NewEnrollmentRequest = typeof enrollmentRequests.$inferInsert;
