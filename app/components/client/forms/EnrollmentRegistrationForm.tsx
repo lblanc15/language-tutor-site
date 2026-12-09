@@ -13,13 +13,13 @@ import {
   facebookProfileSchema,
   enrollmentFormReducer,
   enrollmentSchema,
-  enrollmentTuitionPlanRates,
   initialEnrollmentFormState,
   type EnrollmentFormValues,
   type PsgcCityMunicipality,
   type PsgcLocationData,
   type PsgcProvince,
 } from "@/lib/enrollment-registration";
+import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { ArrowLeft, Check, ChevronDown, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useReducer, useState, type ChangeEvent, type ComponentProps, type FormEvent } from "react";
@@ -89,11 +89,32 @@ function getPsgcLocationData() {
   return psgcLocationRequest;
 }
 
-const tuitionPlans = [
-  { value: "regular-full", name: "Regular Full Payment", rate: enrollmentTuitionPlanRates["regular-full"], detail: "Save PHP 1,000" },
-  { value: "regular-installment", name: "Regular Rate Installment", rate: enrollmentTuitionPlanRates["regular-installment"], detail: "2 payments" },
-  { value: "christmas-promo", name: "Christmas PROMO", rate: enrollmentTuitionPlanRates["christmas-promo"], detail: "Save PHP 1,500" },
+type TuitionPlanSetting = {
+  id: number;
+  name: string;
+  rate: number;
+  numberOfPayments: number;
+  active: boolean;
+  sortOrder: number;
+};
+
+type ScheduleSetting = {
+  id: number;
+  name: string;
+  days: number;
+  startTime: string;
+  endTime: string;
+  active: boolean;
+  sortOrder: number;
+};
+
+const fallbackTuitionPlans: TuitionPlanSetting[] = [
+  { id: 1, name: "Regular Full Payment", rate: 6499, numberOfPayments: 1, active: true, sortOrder: 0 },
+  { id: 2, name: "Regular Rate Installment", rate: 7499, numberOfPayments: 2, active: true, sortOrder: 1 },
+  { id: 3, name: "Christmas PROMO", rate: 5999, numberOfPayments: 1, active: true, sortOrder: 2 },
 ];
+
+const fallbackSchedules: ScheduleSetting[] = [];
 
 const paymentMethods = ["GCash", "Maya", "Bank Transfer (BPI / BDO / UnionBank)"];
 const contactMethods = ["Facebook Messenger", "SMS / Mobile Call", "Viber / WhatsApp", "Email"];
@@ -183,6 +204,8 @@ export const EnrollmentRegistrationForm = () => {
   const [submissionError, setSubmissionError] = useState("");
   const [submissionSucceeded, setSubmissionSucceeded] = useState(false);
   const [successDialogOpen, setSuccessDialogOpen] = useState(false);
+  const [tuitionPlans, setTuitionPlans] = useState<TuitionPlanSetting[]>(fallbackTuitionPlans);
+  const [scheduleSettings, setScheduleSettings] = useState<ScheduleSetting[]>(fallbackSchedules);
   const {
     values,
     provinces,
@@ -223,6 +246,35 @@ export const EnrollmentRegistrationForm = () => {
     };
 
     void loadLocations();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadEnrollmentSettings = async () => {
+      try {
+        const response = await fetch("/api/enrollment/settings");
+        const payload = await response.json() as {
+          tuitionPlans?: TuitionPlanSetting[];
+          schedules?: ScheduleSetting[];
+        };
+        if (active && response.ok) {
+          if (payload.tuitionPlans?.length) {
+            setTuitionPlans(payload.tuitionPlans);
+          }
+          if (payload.schedules?.length) {
+            setScheduleSettings(payload.schedules);
+          }
+        }
+      } catch {
+        // Keep the configured fallback values available if settings cannot be loaded.
+      }
+    };
+
+    void loadEnrollmentSettings();
     return () => {
       active = false;
     };
@@ -370,7 +422,7 @@ export const EnrollmentRegistrationForm = () => {
   ];
 
   const completedSections = sections.filter((section) => section.complete).length;
-  const selectedPlan = tuitionPlans.find((plan) => plan.value === values.tuitionPlan);
+  const selectedPlan = tuitionPlans.find((plan) => plan.name === values.tuitionPlan);
   const proficiencyLabels: Record<string, string> = {
     a0: "A0 — Complete Beginner",
     a1: "A1 — Elementary",
@@ -378,7 +430,7 @@ export const EnrollmentRegistrationForm = () => {
     refresher: "Refresher",
   };
 
-  const textInputClass = "h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs shadow-none outline-none placeholder:text-slate-400 focus:border-red-700 focus:ring-2 focus:ring-red-100";
+  const textInputClass = "h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs shadow-none outline-none placeholder:text-slate-400 focus:border-red-700 focus:ring-2 focus:ring-red-100";
   const selectClass = "h-9 w-full appearance-none rounded-md border border-slate-300 bg-white py-1 pl-2.5 pr-9 text-xs font-normal text-slate-800 outline-none transition-colors focus:border-red-700 focus:ring-2 focus:ring-red-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-70";
 
   return (
@@ -443,7 +495,7 @@ export const EnrollmentRegistrationForm = () => {
             <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2.5">
               <span className="text-[10px] font-semibold text-slate-700">{selectedPlan?.name || "Regular Full Payment"}</span>
               <span className="text-xs font-bold text-red-700">
-                {formatTuitionRate(selectedPlan?.rate ?? enrollmentTuitionPlanRates["regular-full"])}
+                {formatTuitionRate(selectedPlan?.rate ?? tuitionPlans[0]?.rate ?? 0)}
               </span>
             </div>
           </section>
@@ -455,13 +507,13 @@ export const EnrollmentRegistrationForm = () => {
               <SectionHeading id="student-details" title="Student Details" description="Required for official enrollment records and your Class GC invitation." />
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Full Name" required>
-                  <input className={textInputClass} value={values.fullName} onChange={(event) => update("fullName", event.target.value)} placeholder="Enter your full name" required />
+                  <input className={textInputClass} value={values.fullName} onChange={(event) => update("fullName", event.target.value)} placeholder="Enter full name" required />
                 </Field>
                 <Field label="Email Address" required>
-                  <input className={textInputClass} type="email" value={values.email} onChange={(event) => update("email", event.target.value)} placeholder="you@example.com" required />
+                  <input className={textInputClass} type="email" value={values.email} onChange={(event) => update("email", event.target.value)} placeholder="Enter email address" required />
                 </Field>
                 <Field label="Mobile Number" required>
-                  <input className={textInputClass} type="tel" value={values.mobile} onChange={(event) => update("mobile", event.target.value)} placeholder="+63 912 345 6789" required />
+                  <input className={textInputClass} type="tel" value={values.mobile} onChange={(event) => update("mobile", event.target.value)} placeholder="Enter mobile number" required />
                 </Field>
                 {locationError && (
                   <p className="sm:col-span-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900" role="alert">
@@ -471,10 +523,10 @@ export const EnrollmentRegistrationForm = () => {
                 {locationMode === "manual" ? (
                   <>
                     <Field label="Province / Region" required>
-                      <input className={textInputClass} value={values.province} onChange={(event) => update("province", event.target.value)} placeholder="e.g. Cebu or Metro Manila" required />
+                      <input className={textInputClass} value={values.province} onChange={(event) => update("province", event.target.value)} placeholder="Enter province or region" required />
                     </Field>
                     <Field label="City / Municipality" required>
-                      <input className={textInputClass} value={values.cityMunicipality} onChange={(event) => update("cityMunicipality", event.target.value)} placeholder="e.g. Cebu City" required />
+                      <input className={textInputClass} value={values.cityMunicipality} onChange={(event) => update("cityMunicipality", event.target.value)} placeholder="Enter city or municipality" required />
                     </Field>
                   </>
                 ) : (
@@ -527,7 +579,7 @@ export const EnrollmentRegistrationForm = () => {
                     className={textInputClass}
                     value={values.facebook}
                     onChange={(event) => update("facebook", event.target.value)}
-                    placeholder="Facebook name or profile URL"
+                    placeholder="Enter name or profile link"
                     aria-invalid={Boolean(facebookError)}
                     aria-describedby={facebookError ? "facebook-profile-error" : undefined}
                     required
@@ -571,17 +623,17 @@ export const EnrollmentRegistrationForm = () => {
                 </fieldset>
                 {values.currentStatus === "student" && (
                   <Field label="School" required>
-                    <input className={textInputClass} value={values.school} onChange={(event) => update("school", event.target.value)} placeholder="Enter your school name" required />
+                    <input className={textInputClass} value={values.school} onChange={(event) => update("school", event.target.value)} placeholder="Enter school" required />
                   </Field>
                 )}
                 {values.currentStatus === "working" && (
                   <Field label="Occupation" required>
-                    <input className={textInputClass} value={values.occupation} onChange={(event) => update("occupation", event.target.value)} placeholder="e.g. Nurse, BPO professional" required />
+                    <input className={textInputClass} value={values.occupation} onChange={(event) => update("occupation", event.target.value)} placeholder="Enter occupation" required />
                   </Field>
                 )}
                 {values.currentStatus === "others" && (
                   <Field label="Please describe your current situation" required>
-                    <input className={textInputClass} value={values.otherStatusDetails} onChange={(event) => update("otherStatusDetails", event.target.value)} placeholder="Tell us about your current situation" required />
+                    <input className={textInputClass} value={values.otherStatusDetails} onChange={(event) => update("otherStatusDetails", event.target.value)} placeholder="Enter details" required />
                   </Field>
                 )}
               </div>
@@ -592,7 +644,7 @@ export const EnrollmentRegistrationForm = () => {
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="What is your current Spanish level?" required>
                   <SelectControl className={selectClass} value={values.proficiency} onChange={(event) => update("proficiency", event.target.value)} required>
-                    <option value="">Select your level</option>
+                    <option value="">Select an option</option>
                     <option value="a0">A0 — Complete Beginner</option>
                     <option value="a1">A1 — Elementary</option>
                     <option value="a2">A2 — Pre-Intermediate</option>
@@ -601,7 +653,7 @@ export const EnrollmentRegistrationForm = () => {
                 </Field>
                 <Field label="What is your main reason for learning Spanish?" required>
                   <SelectControl className={selectClass} value={values.learningGoal} onChange={(event) => update("learningGoal", event.target.value)} required>
-                    <option value="">Choose your primary goal</option>
+                    <option value="">Select an option</option>
                     <option value="career">Career or professional growth</option>
                     <option value="travel">Travel</option>
                     <option value="abroad">Living abroad or communicating with family</option>
@@ -619,7 +671,7 @@ export const EnrollmentRegistrationForm = () => {
               </fieldset>
               {values.studiedSpanish === "yes" && (
                 <Field label="If yes, where and how did you study Spanish?" required className="mt-4 sm:col-span-2">
-                  <input className={textInputClass} value={values.studyDetails} onChange={(event) => update("studyDetails", event.target.value)} placeholder="e.g. Duolingo for 3 months, college elective, or Instituto Cervantes" required />
+                  <input className={textInputClass} value={values.studyDetails} onChange={(event) => update("studyDetails", event.target.value)} placeholder="Enter study details" required />
                 </Field>
               )}
             </section>
@@ -629,8 +681,11 @@ export const EnrollmentRegistrationForm = () => {
               <div className="mt-4">
                 <Field label="What schedule are you applying for?" required>
                   <SelectControl className={selectClass} value={values.schedule} onChange={(event) => update("schedule", event.target.value)} required>
-                    <option value="">Select a class schedule (GMT+8)</option>
-                    <option value="Tuesdays & Thursdays, 6:00 PM–8:00 PM">Tuesdays & Thursdays, 6:00 PM–8:00 PM</option>
+                    <option value="">Select an option</option>
+                    {scheduleSettings.map((schedule) => {
+                      const label = `${schedule.name} — ${formatEnrollmentWeekdays(schedule.days)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`;
+                      return <option key={schedule.id} value={label}>{label}</option>;
+                    })}
                   </SelectControl>
                 </Field>
               </div>
@@ -639,12 +694,12 @@ export const EnrollmentRegistrationForm = () => {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {tuitionPlans.map((plan) => (
                     <RadioCard
-                      key={plan.value}
+                      key={plan.id}
                       name="tuitionPlan"
-                      value={plan.value}
-                      selected={values.tuitionPlan === plan.value}
+                      value={plan.name}
+                      selected={values.tuitionPlan === plan.name}
                       title={plan.name}
-                      detail={`${formatTuitionRate(plan.rate)} · ${plan.detail}`}
+                      detail={`${formatTuitionRate(plan.rate)} · ${plan.numberOfPayments === 1 ? "Full payment" : `${plan.numberOfPayments} payments`}`}
                       required
                       onChange={(value) => update("tuitionPlan", value)}
                     />
@@ -688,7 +743,7 @@ export const EnrollmentRegistrationForm = () => {
                   className="min-h-24 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-normal outline-none placeholder:text-slate-400 focus:border-red-700 focus:ring-2 focus:ring-red-100"
                   value={values.notes}
                   onChange={(event) => update("notes", event.target.value)}
-                  placeholder="Share any upcoming travel dates, shift changes, or questions about the curriculum..."
+                  placeholder="Enter additional details"
                 />
               </Field>
             </section>
