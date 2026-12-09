@@ -27,5 +27,26 @@
       "database_id": "0e6084ac-0a23-48e4-a266-024b29bdeca7",
       "migrations_dir": "drizzle/migrations"
     }
-  ]
+  ],
+  "env": {
+    "preview": {
+      "vars": {
+        "EMAIL_NOTIFICATIONS_ENABLED": "false"
+      },
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "language-tutor-site-preview"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "rico_spanish_academy_dev_db",
+          "database_id": "e9f23724-4091-4d6d-af9c-6e3291f42aeb",
+          "migrations_dir": "drizzle/migrations"
+        }
+      ]
+    }
+  }
 }

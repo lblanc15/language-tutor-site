@@ -52,11 +52,14 @@ The application accesses D1 through the `DB` binding in `lib/db/index.ts`. Appli
 ## Cloudflare preview and deployment
 
 ```bash
+npm run db:migrate:preview:local
 npm run preview
+npm run db:migrate:preview
+npm run deploy:preview
 npm run deploy
 ```
 
-Required runtime secrets such as Clerk and Plunk credentials must be configured in Cloudflare separately. Do not commit `.env.local`, `.dev.vars`, or secret values.
+`npm run preview` uses the isolated preview environment and local D1 storage. For a Cloudflare-hosted preview, apply migrations to the preview D1 database and run `npm run deploy:preview`. The preview environment disables email notifications. Configure required runtime secrets such as Clerk and Plunk for the preview Worker separately; do not commit `.env.local`, `.dev.vars`, or secret values.
 
 ## Validation
 
