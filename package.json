@@ -10,8 +10,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply rico_spanish_academy_db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rico_spanish_academy_db --remote",
+    "db:migrate:preview:local": "wrangler d1 migrations apply rico_spanish_academy_dev_db --local --env preview",
+    "db:migrate:preview": "wrangler d1 migrations apply rico_spanish_academy_dev_db --remote --env preview",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv worker-configuration.d.ts",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview --env preview",
+    "deploy:preview": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {

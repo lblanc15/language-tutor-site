@@ -121,7 +121,7 @@ function Field({
         {label}
         {required && <span className="text-red-700"> *</span>}
       </span>
-      {description && <span className="-mt-1 text-[11px] font-normal leading-relaxed text-slate-500">{description}</span>}
+      {description && <span className="-mt-1 text-[11px] font-normal text-slate-500">{description}</span>}
       {children}
     </label>
   );
