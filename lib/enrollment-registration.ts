@@ -64,18 +64,6 @@ export const initialEnrollmentValues: EnrollmentFormValues = {
   notes: "",
 };
 
-export const enrollmentTuitionPlanValues = [
-  "regular-full",
-  "regular-installment",
-  "christmas-promo",
-] as const;
-
-export const enrollmentTuitionPlanRates: Record<(typeof enrollmentTuitionPlanValues)[number], number> = {
-  "regular-full": 6499,
-  "regular-installment": 7499,
-  "christmas-promo": 5999,
-};
-
 function isValidFacebookProfileOrName(value: string) {
   const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(value);
   const isFacebookDomain =
@@ -132,7 +120,7 @@ export const enrollmentSchema = z.object({
   studiedSpanish: z.enum(["yes", "no"], { message: "Previous Spanish Study" }),
   studyDetails: z.string().trim(),
   schedule: z.string().trim().min(1, "Class Schedule"),
-  tuitionPlan: z.enum(enrollmentTuitionPlanValues, { message: "Tuition Plan" }),
+  tuitionPlan: z.string().trim().min(1, "Tuition Plan"),
   paymentMethod: z.string().trim().min(1, "Payment Method"),
   leadSource: z.string().trim().min(1, "How You Heard About AER"),
   contactMethod: z.string().trim().min(1, "Preferred Contact Method"),

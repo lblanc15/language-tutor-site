@@ -1,4 +1,4 @@
-import { Form, Mail } from "lucide-react"
+import { Form, Mail, Settings } from "lucide-react"
 import Link from "next/link"
 
 const adminFunctions = [
@@ -13,6 +13,12 @@ const adminFunctions = [
     route: "/admin/email-settings",
     icon: <Mail className="h-5 w-5 text-red-800" />,
     subtitle: "Update the admin notification address",
+  },
+  {
+    name: "Enrollment Settings",
+    route: "/admin/enrollment-settings",
+    icon: <Settings className="h-5 w-5 text-red-800" />,
+    subtitle: "Manage tuition plans, rates, payments and class schedules",
   }
 ]
 

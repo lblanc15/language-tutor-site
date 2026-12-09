@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { enrollmentRequests } from "@/lib/db/schema";
-import { enrollmentSchema, enrollmentTuitionPlanRates } from "@/lib/enrollment-registration";
+import { enrollmentSchema } from "@/lib/enrollment-registration";
+import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 
 function nullableText(value: string) {
   return value.trim() || null;
@@ -28,6 +29,12 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
+    const settings = await getActiveEnrollmentSettings();
+    const selectedPlan = settings.tuitionPlans.find((plan) => plan.name === values.tuitionPlan);
+    if (!selectedPlan) {
+      return NextResponse.json({ error: "The selected tuition plan is not available." }, { status: 400 });
+    }
+
     await db.insert(enrollmentRequests).values({
       fullName: values.fullName,
       email: values.email,
@@ -45,7 +52,7 @@ export async function POST(request: Request) {
       studyDetails: nullableText(values.studyDetails),
       schedule: values.schedule,
       tuitionPlan: values.tuitionPlan,
-      tuitionRate: enrollmentTuitionPlanRates[values.tuitionPlan],
+      tuitionRate: selectedPlan.rate,
       paymentMethod: values.paymentMethod,
       leadSource: values.leadSource,
       contactMethod: values.contactMethod,

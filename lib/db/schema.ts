@@ -56,6 +56,33 @@ export const adminEmailSettings = sqliteTable("admin_email_settings", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+export const enrollmentTuitionPlans = sqliteTable(
+  "enrollment_tuition_plans",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    rate: integer("rate").notNull(),
+    numberOfPayments: integer("number_of_payments").notNull().default(1),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [index("enrollment_tuition_plans_active_idx").on(table.active)],
+);
+
+export const enrollmentSchedules = sqliteTable(
+  "enrollment_schedules",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    days: integer("days").notNull().default(0),
+    startTime: text("start_time"),
+    endTime: text("end_time"),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [index("enrollment_schedules_active_idx").on(table.active)],
+);
+
 export const enrollmentSubmissions = sqliteTable(
   "enrollment_submissions",
   {
