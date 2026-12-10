@@ -12,8 +12,8 @@ export default async function EnrollmentSettingsPage() {
   }
 
   return (
-    <div className="mt-8">
-      <h2 className="font-heading text-2xl font-bold text-blue-950">Enrollment Settings</h2>
+    <div className="mt-6">
+      <h2 className="font-heading text-xl font-bold text-blue-950">Enrollment Settings</h2>
       <p className="mt-2 max-w-3xl font-body text-sm leading-relaxed text-slate-600">
         Configure enrollment options, tuition plans, and recurring class days and times.
       </p>
