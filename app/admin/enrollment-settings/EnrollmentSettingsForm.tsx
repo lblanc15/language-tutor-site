@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useReducer, type FormEvent, type ReactNode } from "react";
-import { BadgeDollarSign, CalendarDays, Check, Circle, CircleCheck, GraduationCap, Pencil, Plus, Target, Trash2 } from "lucide-react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { useReducer, useRef, type ReactNode } from "react";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { BadgeDollarSign, CalendarDays, Circle, CircleCheck, GraduationCap, GripVertical, LoaderCircle, Pencil, Plus, Target, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -18,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { enrollmentWeekdays, formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "sonner";
 
 type TuitionPlan = {
   id: number;
@@ -46,11 +48,19 @@ type ChoiceOption = {
 };
 
 type ChoiceCategory = "proficiency" | "learningReason";
+type SettingsSection = "tuition" | "schedules" | "proficiency" | "learningReasons";
 
 type EditingItem =
   | { type: "plan"; isNew: boolean; value: TuitionPlan }
   | { type: "schedule"; isNew: boolean; value: Schedule }
   | { type: ChoiceCategory; isNew: boolean; value: ChoiceOption };
+
+type EnrollmentSettingsData = {
+  tuitionPlans: TuitionPlan[];
+  schedules: Schedule[];
+  proficiencyLevels: ChoiceOption[];
+  learningReasons: ChoiceOption[];
+};
 
 const timeOptions = Array.from({ length: 48 }, (_, index) => {
   const hours = String(Math.floor(index / 2)).padStart(2, "0");
@@ -59,43 +69,171 @@ const timeOptions = Array.from({ length: 48 }, (_, index) => {
 });
 const timeOptionItems = timeOptions.map((time) => ({ value: time, label: time }));
 
-type EnrollmentSettingsState = {
-  tuitionPlans: TuitionPlan[];
-  schedules: Schedule[];
-  proficiencyLevels: ChoiceOption[];
-  learningReasons: ChoiceOption[];
+const settingsSections: Record<SettingsSection, { title: string; description: string; icon: ReactNode }> = {
+  tuition: {
+    title: "Tuition plans",
+    description: "Set plan names, rates, and payment counts.",
+    icon: <BadgeDollarSign size={19} aria-hidden="true" />,
+  },
+  schedules: {
+    title: "Class schedules",
+    description: "Set recurring class days and the time range.",
+    icon: <CalendarDays size={19} aria-hidden="true" />,
+  },
+  proficiency: {
+    title: "Spanish levels",
+    description: "Manage the options shown for a learner's current level.",
+    icon: <GraduationCap size={19} aria-hidden="true" />,
+  },
+  learningReasons: {
+    title: "Learning reasons",
+    description: "Manage the options shown for why learners study Spanish.",
+    icon: <Target size={19} aria-hidden="true" />,
+  },
+};
+
+const settingsSectionOrder: SettingsSection[] = ["tuition", "schedules", "proficiency", "learningReasons"];
+
+function EnrollmentStatusBadge({ active }: { active: boolean }) {
+  return (
+    <span className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+      active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+    }`}>
+      {active ? "Active" : "Inactive"}
+    </span>
+  );
+}
+
+function reorderById<T extends { id: number; sortOrder: number }>(
+  items: T[],
+  sourceId: number,
+  targetId: number,
+) {
+  const sourceIndex = items.findIndex((item) => item.id === sourceId);
+  const targetIndex = items.findIndex((item) => item.id === targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return items;
+
+  const reordered = [...items];
+  const [movedItem] = reordered.splice(sourceIndex, 1);
+  reordered.splice(targetIndex, 0, movedItem);
+  return reordered.map((item, index) => ({ ...item, sortOrder: index }));
+}
+
+function SortableSettingsList({
+  items,
+  onReorder,
+  children,
+}: {
+  items: { id: number }[];
+  onReorder: (sourceId: number, targetId: number) => void;
+  children: ReactNode;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={({ active, over }) => {
+        if (over && active.id !== over.id) {
+          onReorder(Number(active.id), Number(over.id));
+        }
+      }}
+    >
+      <SortableContext
+        items={items.map((item) => item.id)}
+        strategy={verticalListSortingStrategy}
+      >
+        {children}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function SortableSettingsItem({
+  section,
+  itemId,
+  itemName,
+  saving,
+  savingAction,
+  children,
+}: {
+  section: SettingsSection;
+  itemId: number;
+  itemName: string;
   saving: boolean;
-  error: string;
-  success: string;
+  savingAction: string | null;
+  children: ReactNode;
+}) {
+  const {
+    attributes,
+    isDragging,
+    listeners,
+    setActivatorNodeRef,
+    setNodeRef,
+    transform,
+    transition,
+  } = useSortable({ id: itemId, disabled: saving });
+  const actionKey = `reorder-${section}-${itemId}`;
+
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex min-w-0 items-center gap-2 px-3 py-2 transition-colors ${
+        isDragging ? "relative z-10 bg-white shadow-md" : "hover:bg-slate-50/70"
+      }`}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        disabled={saving}
+        aria-label={`Reorder ${itemName}`}
+        title="Drag to reorder"
+        className="flex size-8 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-blue-950 active:cursor-grabbing disabled:cursor-not-allowed"
+        {...attributes}
+        {...listeners}
+      >
+        {savingAction === actionKey
+          ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          : <GripVertical className="size-4" aria-hidden="true" />}
+      </button>
+      {children}
+    </li>
+  );
+}
+
+type EnrollmentSettingsState = EnrollmentSettingsData & {
+  selectedSection: SettingsSection;
+  saving: boolean;
+  savingAction: string | null;
   editingItem: EditingItem | null;
   editingError: string;
 };
 
 type EnrollmentSettingsAction =
+  | { type: "select-section"; section: SettingsSection }
   | { type: "open-editor"; item: EditingItem }
   | { type: "close-editor" }
   | { type: "editor-error"; error: string }
   | { type: "update-plan-editor"; patch: Partial<Pick<TuitionPlan, "name" | "rate" | "numberOfPayments">> }
   | { type: "update-schedule-editor"; patch: Partial<Pick<Schedule, "name" | "days" | "startTime" | "endTime">> }
   | { type: "update-option-editor"; patch: Partial<Pick<ChoiceOption, "name">> }
-  | { type: "save-plan"; item: TuitionPlan; isNew: boolean }
-  | { type: "save-schedule"; item: Schedule; isNew: boolean }
-  | { type: "save-option"; category: ChoiceCategory; item: ChoiceOption; isNew: boolean }
-  | { type: "toggle-plan"; id: number }
-  | { type: "toggle-schedule"; id: number }
-  | { type: "toggle-option"; category: ChoiceCategory; id: number }
-  | { type: "delete-plan"; id: number }
-  | { type: "delete-schedule"; id: number }
-  | { type: "delete-option"; category: ChoiceCategory; id: number }
-  | { type: "request-start" }
-  | { type: "request-fail"; error: string }
-  | { type: "request-success" };
+  | { type: "sort-settings"; settings: EnrollmentSettingsData }
+  | { type: "request-start"; actionKey: string }
+  | { type: "request-fail" }
+  | { type: "request-success"; settings: EnrollmentSettingsData };
 
 function enrollmentSettingsReducer(
   state: EnrollmentSettingsState,
   action: EnrollmentSettingsAction,
 ): EnrollmentSettingsState {
   switch (action.type) {
+    case "select-section":
+      return { ...state, selectedSection: action.section };
     case "open-editor":
       return { ...state, editingItem: action.item, editingError: "" };
     case "close-editor":
@@ -114,240 +252,120 @@ function enrollmentSettingsReducer(
       return state.editingItem?.type === "proficiency" || state.editingItem?.type === "learningReason"
         ? { ...state, editingItem: { ...state.editingItem, value: { ...state.editingItem.value, ...action.patch } } }
         : state;
-    case "save-plan":
-      return {
-        ...state,
-        tuitionPlans: action.isNew
-          ? [...state.tuitionPlans, action.item]
-          : state.tuitionPlans.map((plan) => plan.id === action.item.id ? action.item : plan),
-        editingItem: null,
-        editingError: "",
-      };
-    case "save-schedule":
-      return {
-        ...state,
-        schedules: action.isNew
-          ? [...state.schedules, action.item]
-          : state.schedules.map((schedule) => schedule.id === action.item.id ? action.item : schedule),
-        editingItem: null,
-        editingError: "",
-      };
-    case "save-option": {
-      const property = action.category === "proficiency" ? "proficiencyLevels" : "learningReasons";
-      const options = state[property];
-      return {
-        ...state,
-        [property]: action.isNew
-          ? [...options, action.item]
-          : options.map((option) => option.id === action.item.id ? action.item : option),
-        editingItem: null,
-        editingError: "",
-      };
-    }
-    case "toggle-plan":
-      return {
-        ...state,
-        tuitionPlans: state.tuitionPlans.map((plan) =>
-          plan.id === action.id ? { ...plan, active: !plan.active } : plan),
-      };
-    case "toggle-schedule":
-      return {
-        ...state,
-        schedules: state.schedules.map((schedule) =>
-          schedule.id === action.id ? { ...schedule, active: !schedule.active } : schedule),
-      };
-    case "toggle-option": {
-      const property = action.category === "proficiency" ? "proficiencyLevels" : "learningReasons";
-      const options = state[property];
-      const selectedOption = options.find((option) => option.id === action.id);
-      if (selectedOption?.active && options.filter((option) => option.active).length === 1) {
-        return state;
-      }
-      return {
-        ...state,
-        [property]: options.map((option) =>
-          option.id === action.id ? { ...option, active: !option.active } : option),
-      };
-    }
-    case "delete-plan":
-      return { ...state, tuitionPlans: state.tuitionPlans.filter((plan) => plan.id !== action.id) };
-    case "delete-schedule":
-      return { ...state, schedules: state.schedules.filter((schedule) => schedule.id !== action.id) };
-    case "delete-option": {
-      const property = action.category === "proficiency" ? "proficiencyLevels" : "learningReasons";
-      const options = state[property];
-      const selectedOption = options.find((option) => option.id === action.id);
-      if (selectedOption?.active && options.filter((option) => option.active).length === 1) {
-        return state;
-      }
-      return { ...state, [property]: options.filter((option) => option.id !== action.id) };
-    }
+    case "sort-settings":
+      return { ...state, ...action.settings };
     case "request-start":
-      return { ...state, saving: true, error: "", success: "" };
+      return { ...state, saving: true, savingAction: action.actionKey };
     case "request-fail":
-      return { ...state, saving: false, error: action.error };
+      return { ...state, saving: false, savingAction: null };
     case "request-success":
-      return { ...state, saving: false, success: "Enrollment settings saved." };
+      return {
+        ...state,
+        ...action.settings,
+        saving: false,
+        savingAction: null,
+        editingItem: null,
+        editingError: "",
+      };
     default:
       return state;
   }
 }
 
-function OptionSettingsSection({
-  value,
-  title,
-  description,
-  icon,
+function OptionSettingsList({
+  category,
   options,
-  onAdd,
+  saving,
+  savingAction,
   onEdit,
   onToggle,
   onDelete,
+  onReorder,
 }: {
-  value: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
+  category: ChoiceCategory;
   options: ChoiceOption[];
-  onAdd: () => void;
+  saving: boolean;
+  savingAction: string | null;
   onEdit: (option: ChoiceOption) => void;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
+  onReorder: (sourceId: number, targetId: number) => void;
 }) {
   const activeCount = options.filter((option) => option.active).length;
+  const section = category === "proficiency" ? "proficiency" : "learningReasons";
 
   return (
-    <AccordionItem value={value} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center gap-4 bg-white px-5 py-3 sm:px-6 sm:py-4">
-        <AccordionTrigger className="min-w-0 px-0 py-2 hover:font-medium [&>svg[data-slot=accordion-trigger-icon]]:hidden">
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
-              {icon}
-            </span>
-            <span className="min-w-0 text-left">
-              <span className="block font-heading text-base font-bold leading-6 text-blue-950">{title}</span>
-              <span className="mt-0.5 block text-sm leading-5 text-slate-500">{description}</span>
-              <span className="mt-1 block text-[11px] font-semibold text-emerald-700">{activeCount} active</span>
-            </span>
-          </span>
-        </AccordionTrigger>
-        <Button
-          type="button"
-          size="icon"
-          aria-label={`Add ${title.toLowerCase()} option`}
-          title={`Add ${title.toLowerCase()} option`}
-          className="size-10 shrink-0 rounded-full bg-red-800 text-white shadow-md ring-4 ring-red-50 transition hover:scale-105 hover:bg-red-900"
-          onClick={onAdd}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
-      </div>
-      <AccordionContent className="border-t border-slate-200">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[400px] border-collapse text-left text-sm">
-            <caption className="sr-only">{title}</caption>
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th scope="col" className="px-5 py-3 sm:px-6">Option</th>
-                <th scope="col" className="px-4 py-3">Status</th>
-                <th scope="col" className="px-5 py-3 text-right sm:px-6">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {options.map((option) => {
-                const isLastActiveOption = option.active && activeCount === 1;
-                return (
-                  <tr key={option.id} className="transition-colors hover:bg-slate-50/70">
-                    <th scope="row" className="px-5 py-4 font-semibold text-blue-950 sm:px-6">{option.name}</th>
-                    <td className="px-4 py-4 text-slate-700">{option.active ? "Active" : "Inactive"}</td>
-                    <td className="px-5 py-3 sm:px-6">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={isLastActiveOption}
-                          aria-label={`${option.active ? "Deactivate" : "Activate"} ${option.name}`}
-                          aria-pressed={option.active}
-                          title={isLastActiveOption ? "Keep at least one active option" : option.active ? "Active — click to deactivate" : "Inactive — click to activate"}
-                          className={option.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                          onClick={() => onToggle(option.id)}
-                        >
-                          {option.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Edit ${option.name}`}
-                          title={`Edit ${title.toLowerCase()} option`}
-                          className="text-blue-950 hover:bg-blue-50"
-                          onClick={() => onEdit(option)}
-                        >
-                          <Pencil aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={isLastActiveOption}
-                          aria-label={`Delete ${option.name}`}
-                          title={isLastActiveOption ? "Keep at least one active option" : `Delete ${title.toLowerCase()} option`}
-                          className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                          onClick={() => onDelete(option.id)}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {options.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-6 py-10 text-center text-sm text-slate-500">
-                    No options yet. Use the plus button to add one.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </AccordionContent>
-    </AccordionItem>
-  );
-}
-
-function OverviewCard({
-  title,
-  activeCount,
-  inactiveCount,
-  icon,
-}: {
-  title: string;
-  activeCount: number;
-  inactiveCount: number;
-  icon: ReactNode;
-}) {
-  return (
-    <Card className="grid min-h-32 w-full grid-cols-[1fr_auto] grid-rows-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-xl py-3 shadow-sm sm:w-[280px]">
-      <CardHeader className="col-start-1 row-start-1 grid-cols-1 grid-rows-[auto] justify-items-start px-4 pb-0 text-left">
-        <CardTitle className="text-sm font-bold text-blue-950">{title}</CardTitle>
-      </CardHeader>
-      <CardAction className="row-span-2 row-start-1 self-center justify-self-center pr-4 text-red-800">
-        {icon}
-      </CardAction>
-      <CardContent className="col-start-1 row-start-2 space-y-2 px-4 text-left">
-        <div className="flex items-baseline gap-2">
-          <span className="font-heading text-2xl font-semibold leading-none tracking-tight tabular-nums text-blue-950">{activeCount}</span>
-          <span className="text-xs font-bold text-emerald-700">Active</span>
-        </div>
-        <div className="flex items-baseline gap-1.5 text-xs text-slate-500">
-          <span className="font-semibold tabular-nums text-slate-600">{inactiveCount}</span>
-          <span className="font-semibold">Inactive</span>
-        </div>
-      </CardContent>
-    </Card>
+    <SortableSettingsList items={options} onReorder={onReorder}>
+      <ul className="divide-y divide-slate-100">
+        {options.map((option) => {
+          const isLastActiveOption = option.active && activeCount === 1;
+          const toggleActionKey = `option-${category}-toggle-${option.id}`;
+          const deleteActionKey = `option-${category}-delete-${option.id}`;
+          return (
+            <SortableSettingsItem
+              key={option.id}
+              section={section}
+              itemId={option.id}
+              itemName={option.name}
+              saving={saving}
+              savingAction={savingAction}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold text-blue-950">{option.name}</p>
+                <div className="mt-1"><EnrollmentStatusBadge active={option.active} /></div>
+              </div>
+              <div className="flex shrink-0 items-center gap-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={saving || isLastActiveOption}
+                  aria-label={`${option.active ? "Deactivate" : "Activate"} ${option.name}`}
+                  aria-pressed={option.active}
+                  title={isLastActiveOption ? "Keep at least one active option" : option.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+                  className={option.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
+                  onClick={() => onToggle(option.id)}
+                >
+                  {savingAction === toggleActionKey
+                    ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                    : option.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={saving}
+                  aria-label={`Edit ${option.name}`}
+                  className="text-blue-950 hover:bg-blue-50"
+                  onClick={() => onEdit(option)}
+                >
+                  <Pencil aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={saving || isLastActiveOption}
+                  aria-label={`Delete ${option.name}`}
+                  title={isLastActiveOption ? "Keep at least one active option" : "Delete option"}
+                  className="text-slate-500 hover:bg-red-50 hover:text-red-800"
+                  onClick={() => onDelete(option.id)}
+                >
+                  {savingAction === deleteActionKey
+                    ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                    : <Trash2 aria-hidden="true" />}
+                </Button>
+              </div>
+            </SortableSettingsItem>
+          );
+        })}
+        {options.length === 0 && (
+          <li className="px-5 py-6 text-center text-sm text-slate-500">
+            No options yet. Use the add button to create one.
+          </li>
+        )}
+      </ul>
+    </SortableSettingsList>
   );
 }
 
@@ -368,9 +386,9 @@ export function EnrollmentSettingsForm({
     schedules: initialSchedules,
     proficiencyLevels: initialProficiencyLevels,
     learningReasons: initialLearningReasons,
+    selectedSection: "tuition",
     saving: false,
-    error: "",
-    success: "",
+    savingAction: null,
     editingItem: null,
     editingError: "",
   });
@@ -379,16 +397,41 @@ export function EnrollmentSettingsForm({
     schedules,
     proficiencyLevels,
     learningReasons,
+    selectedSection,
     saving,
-    error,
-    success,
+    savingAction,
     editingItem,
     editingError,
   } = state;
-  const activeTuitionPlans = tuitionPlans.filter((plan) => plan.active).length;
-  const activeSchedules = schedules.filter((schedule) => schedule.active).length;
-  const activeProficiencyLevels = proficiencyLevels.filter((option) => option.active).length;
-  const activeLearningReasons = learningReasons.filter((option) => option.active).length;
+  const currentSettings: EnrollmentSettingsData = {
+    tuitionPlans,
+    schedules,
+    proficiencyLevels,
+    learningReasons,
+  };
+  const savingRef = useRef(false);
+  const sortSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const sortVersionRef = useRef(0);
+  const selectedSectionInfo = settingsSections[selectedSection];
+  const selectedItemCount = selectedSection === "tuition"
+    ? tuitionPlans.length
+    : selectedSection === "schedules"
+      ? schedules.length
+      : selectedSection === "proficiency"
+        ? proficiencyLevels.length
+        : learningReasons.length;
+  const selectedItemLimit = selectedSection === "tuition" || selectedSection === "proficiency"
+    ? 20
+    : selectedSection === "schedules"
+      ? 50
+      : 30;
+  const selectedAddLabel = selectedSection === "tuition"
+    ? "Add plan"
+    : selectedSection === "schedules"
+      ? "Add schedule"
+      : selectedSection === "proficiency"
+        ? "Add level"
+        : "Add reason";
 
   const openNewPlan = () => {
     dispatch({ type: "open-editor", item: {
@@ -415,7 +458,185 @@ export function EnrollmentSettingsForm({
     } });
   };
 
-  const saveEditingItem = () => {
+  const addSelectedSetting = () => {
+    if (selectedSection === "tuition") {
+      openNewPlan();
+    } else if (selectedSection === "schedules") {
+      openNewSchedule();
+    } else {
+      openNewOption(selectedSection === "proficiency" ? "proficiency" : "learningReason");
+    }
+  };
+
+  const persistSettings = async (settings: EnrollmentSettingsData, actionKey: string) => {
+    if (savingRef.current) return false;
+
+    if (!settings.tuitionPlans.length || !settings.schedules.length) {
+      toast.error("At least one tuition plan and one class schedule must remain.");
+      return false;
+    }
+    if (
+      settings.tuitionPlans.length > 20
+      || settings.schedules.length > 50
+      || settings.proficiencyLevels.length > 20
+      || settings.learningReasons.length > 30
+    ) {
+      toast.error("This category has reached its maximum number of items.");
+      return false;
+    }
+    if (
+      !settings.proficiencyLevels.some((option) => option.active)
+      || !settings.learningReasons.some((option) => option.active)
+    ) {
+      toast.error("At least one Spanish level and one learning reason must remain active.");
+      return false;
+    }
+
+    savingRef.current = true;
+    dispatch({ type: "request-start", actionKey });
+
+    try {
+      await sortSaveQueueRef.current;
+      const response = await fetch("/api/admin/settings/enrollment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) {
+        dispatch({ type: "request-fail" });
+        toast.error(result.error ?? "Unable to save enrollment settings. Please try again.", { id: "enrollment-settings-save" });
+        return false;
+      }
+
+      dispatch({ type: "request-success", settings });
+      toast.success("Enrollment settings saved successfully.", { id: "enrollment-settings-save" });
+      router.refresh();
+      return true;
+    } catch {
+      dispatch({ type: "request-fail" });
+      toast.error("Unable to save enrollment settings. Please try again.", { id: "enrollment-settings-save" });
+      return false;
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  const persistSort = (settings: EnrollmentSettingsData, previousSettings: EnrollmentSettingsData) => {
+    if (savingRef.current) return;
+
+    const version = ++sortVersionRef.current;
+    dispatch({ type: "sort-settings", settings });
+
+    const request = sortSaveQueueRef.current.then(async () => {
+      const response = await fetch("/api/admin/settings/enrollment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Unable to save the new item order.");
+      }
+    });
+
+    sortSaveQueueRef.current = request.catch(() => undefined);
+    void request.catch((error: unknown) => {
+      if (sortVersionRef.current === version) {
+        dispatch({ type: "sort-settings", settings: previousSettings });
+      }
+      toast.error(
+        error instanceof Error ? error.message : "Unable to save the new item order. Please try again.",
+        { id: "enrollment-settings-sort" },
+      );
+    });
+  };
+
+  const reorderSettings = (section: SettingsSection, sourceId: number, targetId: number) => {
+    if (savingRef.current) return;
+
+    if (section === "tuition") {
+      const reordered = reorderById(tuitionPlans, sourceId, targetId);
+      if (reordered !== tuitionPlans) {
+        persistSort(
+          { ...currentSettings, tuitionPlans: reordered },
+          currentSettings,
+        );
+      }
+      return;
+    }
+
+    if (section === "schedules") {
+      const reordered = reorderById(schedules, sourceId, targetId);
+      if (reordered !== schedules) {
+        persistSort(
+          { ...currentSettings, schedules: reordered },
+          currentSettings,
+        );
+      }
+      return;
+    }
+
+    const options = section === "proficiency" ? proficiencyLevels : learningReasons;
+    const reordered = reorderById(options, sourceId, targetId);
+    if (reordered === options) return;
+
+    persistSort(section === "proficiency"
+      ? { ...currentSettings, proficiencyLevels: reordered }
+      : { ...currentSettings, learningReasons: reordered }, currentSettings);
+  };
+
+  const togglePlan = (id: number) => {
+    void persistSettings({
+      ...currentSettings,
+      tuitionPlans: tuitionPlans.map((plan) =>
+        plan.id === id ? { ...plan, active: !plan.active } : plan),
+    }, `plan-toggle-${id}`);
+  };
+
+  const deletePlan = (id: number) => {
+    void persistSettings({
+      ...currentSettings,
+      tuitionPlans: tuitionPlans.filter((plan) => plan.id !== id),
+    }, `plan-delete-${id}`);
+  };
+
+  const toggleSchedule = (id: number) => {
+    void persistSettings({
+      ...currentSettings,
+      schedules: schedules.map((schedule) =>
+        schedule.id === id ? { ...schedule, active: !schedule.active } : schedule),
+    }, `schedule-toggle-${id}`);
+  };
+
+  const deleteSchedule = (id: number) => {
+    void persistSettings({
+      ...currentSettings,
+      schedules: schedules.filter((schedule) => schedule.id !== id),
+    }, `schedule-delete-${id}`);
+  };
+
+  const toggleOption = (category: ChoiceCategory, id: number) => {
+    const options = category === "proficiency" ? proficiencyLevels : learningReasons;
+    const selectedOption = options.find((option) => option.id === id);
+    if (selectedOption?.active && options.filter((option) => option.active).length === 1) return;
+
+    const updatedOptions = options.map((option) =>
+      option.id === id ? { ...option, active: !option.active } : option);
+    void persistSettings(category === "proficiency"
+      ? { ...currentSettings, proficiencyLevels: updatedOptions }
+      : { ...currentSettings, learningReasons: updatedOptions }, `option-${category}-toggle-${id}`);
+  };
+
+  const deleteOption = (category: ChoiceCategory, id: number) => {
+    const updatedOptions = (category === "proficiency" ? proficiencyLevels : learningReasons)
+      .filter((option) => option.id !== id);
+    void persistSettings(category === "proficiency"
+      ? { ...currentSettings, proficiencyLevels: updatedOptions }
+      : { ...currentSettings, learningReasons: updatedOptions }, `option-${category}-delete-${id}`);
+  };
+
+  const saveEditingItem = async () => {
     if (!editingItem) return;
     dispatch({ type: "editor-error", error: "" });
 
@@ -434,7 +655,13 @@ export function EnrollmentSettingsForm({
         return;
       }
 
-      dispatch({ type: "save-plan", item: editingItem.value, isNew: editingItem.isNew });
+      const item = { ...editingItem.value, name: editingItem.value.name.trim() };
+      await persistSettings({
+        ...currentSettings,
+        tuitionPlans: editingItem.isNew
+          ? [...tuitionPlans, item]
+          : tuitionPlans.map((plan) => plan.id === item.id ? item : plan),
+      }, "editor-save");
       return;
     }
 
@@ -452,7 +679,13 @@ export function EnrollmentSettingsForm({
         dispatch({ type: "editor-error", error: "End time must be after start time." });
         return;
       }
-      dispatch({ type: "save-schedule", item: editingItem.value, isNew: editingItem.isNew });
+      const item = { ...editingItem.value, name: editingItem.value.name.trim() };
+      await persistSettings({
+        ...currentSettings,
+        schedules: editingItem.isNew
+          ? [...schedules, item]
+          : schedules.map((schedule) => schedule.id === item.id ? item : schedule),
+      }, "editor-save");
       return;
     }
 
@@ -463,142 +696,130 @@ export function EnrollmentSettingsForm({
       return;
     }
 
-    dispatch({
-      type: "save-option",
-      category: editingItem.type,
-      item: { ...editingItem.value, name: editingItem.value.name.trim() },
-      isNew: editingItem.isNew,
-    });
-  };
-
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!activeProficiencyLevels || !activeLearningReasons) {
-      dispatch({ type: "request-fail", error: "Keep at least one Spanish level and one learning reason active." });
-      return;
-    }
-    dispatch({ type: "request-start" });
-
-    try {
-      const response = await fetch("/api/admin/settings/enrollment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tuitionPlans,
-          schedules,
-          proficiencyLevels,
-          learningReasons,
-        }),
-      });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) {
-        dispatch({ type: "request-fail", error: result.error ?? "Unable to save enrollment settings." });
-        return;
-      }
-      dispatch({ type: "request-success" });
-      router.refresh();
-    } catch {
-      dispatch({ type: "request-fail", error: "Unable to save enrollment settings." });
-    }
+    const item = { ...editingItem.value, name: editingItem.value.name.trim() };
+    const updatedOptions = editingItem.isNew
+      ? [...options, item]
+      : options.map((option) => option.id === item.id ? item : option);
+    await persistSettings(editingItem.type === "proficiency"
+      ? { ...currentSettings, proficiencyLevels: updatedOptions }
+      : { ...currentSettings, learningReasons: updatedOptions }, "editor-save");
   };
 
   return (
     <>
-    <form onSubmit={save} className="mt-8 w-full max-w-none space-y-8 font-body">
-      <section className="space-y-3">
-        <h3 className="font-heading text-sm font-semibold text-blue-950">Overview</h3>
-        <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <OverviewCard
-            title="Tuition plans"
-            activeCount={activeTuitionPlans}
-            inactiveCount={tuitionPlans.length - activeTuitionPlans}
-            icon={<BadgeDollarSign className="opacity-[0.35]" size={64} aria-hidden="true" />}
-          />
-          <OverviewCard
-            title="Class schedules"
-            activeCount={activeSchedules}
-            inactiveCount={schedules.length - activeSchedules}
-            icon={<CalendarDays className="opacity-[0.35]" size={64} aria-hidden="true" />}
-          />
-          <OverviewCard
-            title="Spanish levels"
-            activeCount={activeProficiencyLevels}
-            inactiveCount={proficiencyLevels.length - activeProficiencyLevels}
-            icon={<GraduationCap className="opacity-[0.35]" size={64} aria-hidden="true" />}
-          />
-          <OverviewCard
-            title="Learning reasons"
-            activeCount={activeLearningReasons}
-            inactiveCount={learningReasons.length - activeLearningReasons}
-            icon={<Target className="opacity-[0.35]" size={64} aria-hidden="true" />}
-          />
-        </div>
-      </section>
+    <div className="mt-6 w-full space-y-5 font-body">
+      <fieldset
+        disabled={saving}
+        aria-busy={saving}
+        className="m-0 min-w-0 border-0 p-0 [&_button:disabled]:opacity-100"
+      >
+      <div className="grid gap-5 lg:grid-cols-3">
+        <nav aria-label="Enrollment settings categories" className="space-y-2 lg:col-span-1">
+          {settingsSectionOrder.map((section) => {
+            const info = settingsSections[section];
+            const isSelected = selectedSection === section;
 
-      <div className="w-full space-y-5">
-      <Accordion defaultValue={["tuition"]} className="w-full space-y-5">
-      <AccordionItem value="tuition" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center gap-4 bg-white px-5 py-3 sm:px-6 sm:py-4">
-          <AccordionTrigger className="min-w-0 px-0 py-2 hover:font-medium [&>svg[data-slot=accordion-trigger-icon]]:hidden">
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
-              <BadgeDollarSign size={19} aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block font-heading text-base font-bold leading-6 text-blue-950">Tuition plans</span>
-              <span className="mt-0.5 block text-sm leading-5 text-slate-500">Set plan names, rates, and payment counts.</span>
-            </span>
-          </span>
-          </AccordionTrigger>
-          <Button
-            type="button"
-            size="icon"
-            aria-label="Add tuition plan"
-            title="Add tuition plan"
-            className="size-10 shrink-0 rounded-full bg-red-800 text-white shadow-md ring-4 ring-red-50 transition hover:scale-105 hover:bg-red-900"
-            onClick={openNewPlan}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        </div>
-        <AccordionContent className="border-t border-slate-200">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] border-collapse text-left text-sm">
-              <caption className="sr-only">Tuition plans</caption>
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th scope="col" className="px-5 py-3 sm:px-6">Plan</th>
-                  <th scope="col" className="px-4 py-3">Rate</th>
-                  <th scope="col" className="px-4 py-3">Payments</th>
-                  <th scope="col" className="px-5 py-3 text-right sm:px-6">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {tuitionPlans.map((plan) => (
-                  <tr key={plan.id} className="transition-colors hover:bg-slate-50/70">
-                    <th scope="row" className="px-5 py-4 font-semibold text-blue-950 sm:px-6">{plan.name}</th>
-                    <td className="whitespace-nowrap px-4 py-4 text-slate-700">PHP {plan.rate.toLocaleString("en-PH")}</td>
-                    <td className="whitespace-nowrap px-4 py-4 text-slate-700">
-                      {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
-                    </td>
-                    <td className="px-5 py-3 sm:px-6">
-                      <div className="flex items-center justify-end gap-1">
+            return (
+              <button
+                key={section}
+                type="button"
+                aria-pressed={isSelected}
+                aria-controls="enrollment-settings-panel"
+                className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+                  isSelected
+                    ? "border-red-200 bg-red-50 text-red-900 shadow-sm"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-red-200 hover:bg-slate-50"
+                }`}
+                onClick={() => dispatch({ type: "select-section", section })}
+              >
+                <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
+                  isSelected ? "bg-white text-red-800" : "bg-slate-50 text-slate-500"
+                }`}>
+                  {info.icon}
+                </span>
+                <span className="font-heading text-sm font-semibold">{info.title}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <section
+          id="enrollment-settings-panel"
+          aria-labelledby="enrollment-settings-panel-heading"
+          className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-2"
+        >
+          <header className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
+                {selectedSectionInfo.icon}
+              </span>
+              <div className="min-w-0">
+                <h2 id="enrollment-settings-panel-heading" className="font-heading text-sm font-bold leading-5 text-blue-950">
+                  {selectedSectionInfo.title}
+                </h2>
+                <p className="mt-0.5 text-xs leading-4 text-slate-500">{selectedSectionInfo.description}</p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              disabled={saving || selectedItemCount >= selectedItemLimit}
+              title={selectedItemCount >= selectedItemLimit
+                ? `Maximum of ${selectedItemLimit} items`
+                : selectedAddLabel}
+              className="h-9 shrink-0 gap-2 rounded-lg bg-red-800 px-3 text-white shadow-sm hover:bg-red-900"
+              onClick={addSelectedSetting}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {selectedAddLabel}
+            </Button>
+          </header>
+
+          <div className="max-h-[65vh] overflow-x-hidden overflow-y-auto overscroll-contain border-t border-slate-200">
+            {selectedSection === "tuition" && (
+              <SortableSettingsList
+                items={tuitionPlans}
+                onReorder={(sourceId, targetId) => reorderSettings("tuition", sourceId, targetId)}
+              >
+                <ul className="divide-y divide-slate-100">
+                  {tuitionPlans.map((plan) => (
+                    <SortableSettingsItem
+                      key={plan.id}
+                      section="tuition"
+                      itemId={plan.id}
+                      itemName={plan.name}
+                      saving={saving}
+                      savingAction={savingAction}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-semibold text-blue-950">{plan.name}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p className="break-words text-xs text-slate-600">
+                            PHP {plan.rate.toLocaleString("en-PH")} · {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
+                          </p>
+                          <EnrollmentStatusBadge active={plan.active} />
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0">
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={saving}
                           aria-label={`${plan.active ? "Deactivate" : "Activate"} ${plan.name}`}
                           aria-pressed={plan.active}
                           title={plan.active ? "Active — click to deactivate" : "Inactive — click to activate"}
                           className={plan.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                          onClick={() => dispatch({ type: "toggle-plan", id: plan.id })}
+                          onClick={() => togglePlan(plan.id)}
                         >
-                          {plan.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+                          {savingAction === `plan-toggle-${plan.id}`
+                            ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                            : plan.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={saving}
                           aria-label={`Edit ${plan.name}`}
                           title="Edit tuition plan"
                           className="text-blue-950 hover:bg-blue-50"
@@ -610,91 +831,73 @@ export function EnrollmentSettingsForm({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={saving || tuitionPlans.length === 1}
                           aria-label={`Delete ${plan.name}`}
-                          title="Delete tuition plan"
+                          title={tuitionPlans.length === 1 ? "Keep at least one tuition plan" : "Delete tuition plan"}
                           className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                          onClick={() => dispatch({ type: "delete-plan", id: plan.id })}
+                          onClick={() => deletePlan(plan.id)}
                         >
-                          <Trash2 aria-hidden="true" />
+                          {savingAction === `plan-delete-${plan.id}`
+                            ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                            : <Trash2 aria-hidden="true" />}
                         </Button>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-                {tuitionPlans.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-10 text-center text-sm text-slate-500">No tuition plans yet. Use the plus button to add one.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </AccordionContent>
-      </AccordionItem>
+                    </SortableSettingsItem>
+                  ))}
+                  {tuitionPlans.length === 0 && (
+                    <li className="px-5 py-6 text-center text-sm text-slate-500">No tuition plans yet. Use the add button to create one.</li>
+                  )}
+                </ul>
+              </SortableSettingsList>
+            )}
 
-      <AccordionItem value="schedules" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center gap-4 bg-white px-5 py-3 sm:px-6 sm:py-4">
-          <AccordionTrigger className="min-w-0 px-0 py-2 hover:font-medium [&>svg[data-slot=accordion-trigger-icon]]:hidden">
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
-              <CalendarDays size={19} aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block font-heading text-base font-bold leading-6 text-blue-950">Class schedules</span>
-              <span className="mt-0.5 block text-sm leading-5 text-slate-500">Set recurring class days and the time range.</span>
-            </span>
-          </span>
-          </AccordionTrigger>
-          <Button
-            type="button"
-            size="icon"
-            aria-label="Add class schedule"
-            title="Add class schedule"
-            className="size-10 shrink-0 rounded-full bg-red-800 text-white shadow-md ring-4 ring-red-50 transition hover:scale-105 hover:bg-red-900"
-            onClick={openNewSchedule}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        </div>
-        <AccordionContent className="border-t border-slate-200">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-              <caption className="sr-only">Class schedules</caption>
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th scope="col" className="px-5 py-3 sm:px-6">Schedule</th>
-                  <th scope="col" className="px-4 py-3">Class days and time</th>
-                  <th scope="col" className="px-5 py-3 text-right sm:px-6">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {schedules.map((schedule) => (
-                  <tr key={schedule.id} className="transition-colors hover:bg-slate-50/70">
-                    <th scope="row" className="px-5 py-4 font-semibold text-blue-950 sm:px-6">{schedule.name}</th>
-                    <td className="max-w-0 px-4 py-4">
-                      {schedule.days > 0 && schedule.startTime && schedule.endTime
-                        ? <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">{formatEnrollmentWeekdays(schedule.days)} · {formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}</span>
-                        : <span className="text-xs text-slate-500">Set class days and time</span>}
-                    </td>
-                    <td className="px-5 py-3 sm:px-6">
-                      <div className="flex items-center justify-end gap-1">
+            {selectedSection === "schedules" && (
+              <SortableSettingsList
+                items={schedules}
+                onReorder={(sourceId, targetId) => reorderSettings("schedules", sourceId, targetId)}
+              >
+                <ul className="divide-y divide-slate-100">
+                  {schedules.map((schedule) => (
+                    <SortableSettingsItem
+                      key={schedule.id}
+                      section="schedules"
+                      itemId={schedule.id}
+                      itemName={schedule.name}
+                      saving={saving}
+                      savingAction={savingAction}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-semibold text-blue-950">{schedule.name}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p className="break-words text-xs text-slate-600">
+                            {schedule.days > 0 && schedule.startTime && schedule.endTime
+                              ? `${formatEnrollmentWeekdays(schedule.days)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`
+                              : "Set class days and time"}
+                          </p>
+                          <EnrollmentStatusBadge active={schedule.active} />
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0">
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          disabled={schedule.days === 0 || !schedule.startTime || !schedule.endTime}
+                          disabled={saving || schedule.days === 0 || !schedule.startTime || !schedule.endTime}
                           aria-label={`${schedule.active ? "Deactivate" : "Activate"} ${schedule.name}`}
                           aria-pressed={schedule.active}
                           title={schedule.active ? "Active — click to deactivate" : "Inactive — click to activate"}
                           className={schedule.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                          onClick={() => dispatch({ type: "toggle-schedule", id: schedule.id })}
+                          onClick={() => toggleSchedule(schedule.id)}
                         >
-                          {schedule.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+                          {savingAction === `schedule-toggle-${schedule.id}`
+                            ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                            : schedule.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={saving}
                           aria-label={`Edit ${schedule.name}`}
                           title="Edit class schedule"
                           className="text-blue-950 hover:bg-blue-50"
@@ -706,90 +909,60 @@ export function EnrollmentSettingsForm({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={saving || schedules.length === 1}
                           aria-label={`Delete ${schedule.name}`}
-                          title="Delete schedule"
+                          title={schedules.length === 1 ? "Keep at least one class schedule" : "Delete schedule"}
                           className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                          onClick={() => dispatch({ type: "delete-schedule", id: schedule.id })}
+                          onClick={() => deleteSchedule(schedule.id)}
                         >
-                          <Trash2 aria-hidden="true" />
+                          {savingAction === `schedule-delete-${schedule.id}`
+                            ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                            : <Trash2 aria-hidden="true" />}
                         </Button>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-                {schedules.length === 0 && (
-                  <tr>
-                    <td colSpan={3} className="px-6 py-10 text-center text-sm text-slate-500">No schedules yet. Use the plus button to add one.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </AccordionContent>
-      </AccordionItem>
-        <OptionSettingsSection
-          value="proficiency"
-          title="Spanish levels"
-          description="Manage the options shown for a learner's current level."
-          icon={<GraduationCap size={19} aria-hidden="true" />}
-          options={proficiencyLevels}
-          onAdd={() => openNewOption("proficiency")}
-          onEdit={(option) => dispatch({
-            type: "open-editor",
-            item: { type: "proficiency", isNew: false, value: { ...option } },
-          })}
-          onToggle={(id) => dispatch({ type: "toggle-option", category: "proficiency", id })}
-          onDelete={(id) => dispatch({ type: "delete-option", category: "proficiency", id })}
-        />
-        <OptionSettingsSection
-          value="learning-reasons"
-          title="Learning reasons"
-          description="Manage the options shown for why learners study Spanish."
-          icon={<Target size={19} aria-hidden="true" />}
-          options={learningReasons}
-          onAdd={() => openNewOption("learningReason")}
-          onEdit={(option) => dispatch({
-            type: "open-editor",
-            item: { type: "learningReason", isNew: false, value: { ...option } },
-          })}
-          onToggle={(id) => dispatch({ type: "toggle-option", category: "learningReason", id })}
-          onDelete={(id) => dispatch({ type: "delete-option", category: "learningReason", id })}
-        />
-      </Accordion>
+                    </SortableSettingsItem>
+                  ))}
+                  {schedules.length === 0 && (
+                    <li className="px-5 py-6 text-center text-sm text-slate-500">No schedules yet. Use the add button to create one.</li>
+                  )}
+                </ul>
+              </SortableSettingsList>
+            )}
 
-      <div className="flex flex-col gap-5 rounded-xl border border-blue-950/10 bg-blue-950/[0.03] p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div aria-live="polite">
-          {error ? (
-            <p role="alert" className="text-sm font-medium text-red-800">{error}</p>
-          ) : success ? (
-            <p role="status" className="flex items-center gap-2 text-sm font-medium text-green-700">
-              <Check className="text-red-800" size={16} aria-hidden="true" />
-              {success}
-            </p>
-          ) : (
-            <p className="text-xs text-slate-600">Save to apply your changes.</p>
-          )}
-        </div>
-        <Button
-          type="submit"
-          disabled={
-            saving
-            || tuitionPlans.length === 0
-            || schedules.length === 0
-            || activeProficiencyLevels === 0
-            || activeLearningReasons === 0
-          }
-          className="h-10 bg-red-800 px-5 text-white hover:bg-red-900"
-        >
-          {saving ? "Saving settings..." : "Save enrollment settings"}
-        </Button>
+            {selectedSection === "proficiency" && (
+              <OptionSettingsList
+                category="proficiency"
+                options={proficiencyLevels}
+                saving={saving}
+                savingAction={savingAction}
+                onEdit={(option) => dispatch({ type: "open-editor", item: { type: "proficiency", isNew: false, value: { ...option } } })}
+                onToggle={(id) => toggleOption("proficiency", id)}
+                onDelete={(id) => deleteOption("proficiency", id)}
+                onReorder={(sourceId, targetId) => reorderSettings("proficiency", sourceId, targetId)}
+              />
+            )}
+
+            {selectedSection === "learningReasons" && (
+              <OptionSettingsList
+                category="learningReason"
+                options={learningReasons}
+                saving={saving}
+                savingAction={savingAction}
+                onEdit={(option) => dispatch({ type: "open-editor", item: { type: "learningReason", isNew: false, value: { ...option } } })}
+                onToggle={(id) => toggleOption("learningReason", id)}
+                onDelete={(id) => deleteOption("learningReason", id)}
+                onReorder={(sourceId, targetId) => reorderSettings("learningReasons", sourceId, targetId)}
+              />
+            )}
+          </div>
+        </section>
       </div>
-      </div>
-    </form>
+      </fieldset>
+    </div>
     <Dialog
       open={editingItem !== null}
       onOpenChange={(open) => {
-        if (!open) {
+        if (!open && !saving) {
           dispatch({ type: "close-editor" });
         }
       }}
@@ -820,6 +993,7 @@ export function EnrollmentSettingsForm({
               Plan name
               <Input
                 autoFocus
+                disabled={saving}
                 value={editingItem.value.name}
                 onChange={(event) => dispatch({ type: "update-plan-editor", patch: { name: event.target.value } })}
                 placeholder="Enter a plan name"
@@ -832,6 +1006,7 @@ export function EnrollmentSettingsForm({
                 <Input
                   type="number"
                   min="1"
+                  disabled={saving}
                   value={editingItem.value.rate || ""}
                   onChange={(event) => dispatch({ type: "update-plan-editor", patch: { rate: Number(event.target.value) } })}
                   placeholder="0"
@@ -844,6 +1019,7 @@ export function EnrollmentSettingsForm({
                   type="number"
                   min="1"
                   max="12"
+                  disabled={saving}
                   value={editingItem.value.numberOfPayments}
                   onChange={(event) => dispatch({ type: "update-plan-editor", patch: { numberOfPayments: Number(event.target.value) } })}
                   className="h-10 border-slate-300 bg-slate-50/50 text-sm focus:border-red-700 focus:ring-red-100"
@@ -859,6 +1035,7 @@ export function EnrollmentSettingsForm({
               Schedule name
               <Input
                 autoFocus
+                disabled={saving}
                 value={editingItem.value.name}
                 onChange={(event) => dispatch({ type: "update-schedule-editor", patch: { name: event.target.value } })}
                 placeholder="Enter a schedule name"
@@ -871,6 +1048,7 @@ export function EnrollmentSettingsForm({
                 {enrollmentWeekdays.map((day) => (
                   <label key={day.value} className="flex items-center gap-2 text-sm text-slate-700">
                     <Checkbox
+                      disabled={saving}
                       checked={(editingItem.value.days & day.value) !== 0}
                       onCheckedChange={(checked) => dispatch({
                         type: "update-schedule-editor",
@@ -887,6 +1065,7 @@ export function EnrollmentSettingsForm({
                 Start time
                 <Select
                   required
+                  disabled={saving}
                   items={timeOptionItems}
                   value={editingItem.value.startTime || null}
                   onValueChange={(value) => {
@@ -908,6 +1087,7 @@ export function EnrollmentSettingsForm({
                 End time
                 <Select
                   required
+                  disabled={saving}
                   items={timeOptionItems}
                   value={editingItem.value.endTime || null}
                   onValueChange={(value) => {
@@ -936,6 +1116,7 @@ export function EnrollmentSettingsForm({
               <Input
                 autoFocus
                 maxLength={150}
+                disabled={saving}
                 value={editingItem.value.name}
                 onChange={(event) => dispatch({ type: "update-option-editor", patch: { name: event.target.value } })}
                 placeholder="Enter an option name"
@@ -949,9 +1130,10 @@ export function EnrollmentSettingsForm({
           <p role="alert" className="px-6 pb-4 text-sm font-medium text-red-800">{editingError}</p>
         )}
         <DialogFooter className="mx-0 mb-0 mt-0 rounded-b-xl border-t border-slate-200 bg-slate-50 px-6 py-4 sm:px-7">
-          <Button type="button" variant="outline" className="border-red-800 text-red-800 hover:bg-red-50 hover:text-red-900" onClick={() => dispatch({ type: "close-editor" })}>Cancel</Button>
-          <Button type="button" className="bg-red-800 text-white hover:bg-red-900" onClick={saveEditingItem}>
-            {editingItem?.isNew
+          <Button type="button" disabled={saving} variant="outline" className="border-red-800 text-red-800 hover:bg-red-50 hover:text-red-900 disabled:opacity-100" onClick={() => dispatch({ type: "close-editor" })}>Cancel</Button>
+          <Button type="button" disabled={saving} className="bg-red-800 text-white hover:bg-red-900 disabled:opacity-100" onClick={saveEditingItem}>
+            {saving && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+            {saving ? "Saving..." : editingItem?.isNew
               ? editingItem.type === "plan"
                 ? "Add plan"
                 : editingItem.type === "schedule"
