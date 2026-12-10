@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { enrollmentRequests } from "@/lib/db/schema";
-import { enrollmentSchema } from "@/lib/enrollment-registration";
+import { enrollmentSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 
 function nullableText(value: string) {
@@ -34,11 +34,18 @@ export async function POST(request: Request) {
     if (!selectedPlan) {
       return NextResponse.json({ error: "The selected tuition plan is not available." }, { status: 400 });
     }
+    if (!settings.proficiencyLevels.some((option) => option.name === values.proficiency)) {
+      return NextResponse.json({ error: "The selected Spanish level is not available." }, { status: 400 });
+    }
+    if (!settings.learningReasons.some((option) => option.name === values.learningGoal)) {
+      return NextResponse.json({ error: "The selected learning reason is not available." }, { status: 400 });
+    }
 
     await db.insert(enrollmentRequests).values({
       fullName: values.fullName,
       email: values.email,
       mobile: values.mobile,
+      country: values.country,
       province: values.province,
       cityMunicipality: values.cityMunicipality,
       facebook: values.facebook,

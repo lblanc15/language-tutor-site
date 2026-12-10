@@ -2,7 +2,19 @@ import "server-only";
 
 import { asc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { enrollmentSchedules, enrollmentTuitionPlans } from "@/lib/db/schema";
+import {
+  enrollmentLearningReasons,
+  enrollmentProficiencyOptions,
+  enrollmentSchedules,
+  enrollmentTuitionPlans,
+} from "@/lib/db/schema";
+
+export type EnrollmentOptionSetting = {
+  id: number;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+};
 
 export type EnrollmentTuitionPlanSetting = {
   id: number;
@@ -25,7 +37,7 @@ export type EnrollmentScheduleSetting = {
 
 export async function getEnrollmentSettings() {
   const db = await getDb();
-  const [tuitionPlans, schedules] = await Promise.all([
+  const [tuitionPlans, schedules, proficiencyLevels, learningReasons] = await Promise.all([
     db
       .select()
       .from(enrollmentTuitionPlans)
@@ -34,6 +46,14 @@ export async function getEnrollmentSettings() {
       .select()
       .from(enrollmentSchedules)
       .orderBy(asc(enrollmentSchedules.sortOrder), asc(enrollmentSchedules.id)),
+    db
+      .select()
+      .from(enrollmentProficiencyOptions)
+      .orderBy(asc(enrollmentProficiencyOptions.sortOrder), asc(enrollmentProficiencyOptions.id)),
+    db
+      .select()
+      .from(enrollmentLearningReasons)
+      .orderBy(asc(enrollmentLearningReasons.sortOrder), asc(enrollmentLearningReasons.id)),
   ]);
 
   return {
@@ -54,6 +74,18 @@ export async function getEnrollmentSettings() {
       active: schedule.active,
       sortOrder: schedule.sortOrder,
     })) satisfies EnrollmentScheduleSetting[],
+    proficiencyLevels: proficiencyLevels.map((option) => ({
+      id: option.id,
+      name: option.name,
+      active: option.active,
+      sortOrder: option.sortOrder,
+    })) satisfies EnrollmentOptionSetting[],
+    learningReasons: learningReasons.map((option) => ({
+      id: option.id,
+      name: option.name,
+      active: option.active,
+      sortOrder: option.sortOrder,
+    })) satisfies EnrollmentOptionSetting[],
   };
 }
 
@@ -63,5 +95,7 @@ export async function getActiveEnrollmentSettings() {
     tuitionPlans: settings.tuitionPlans.filter((plan) => plan.active),
     schedules: settings.schedules.filter((schedule) =>
       schedule.active && schedule.days > 0 && schedule.startTime && schedule.endTime),
+    proficiencyLevels: settings.proficiencyLevels.filter((option) => option.active),
+    learningReasons: settings.learningReasons.filter((option) => option.active),
   };
 }
