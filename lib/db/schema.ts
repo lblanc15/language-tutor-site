@@ -83,6 +83,34 @@ export const enrollmentSchedules = sqliteTable(
   (table) => [index("enrollment_schedules_active_idx").on(table.active)],
 );
 
+export const enrollmentProficiencyOptions = sqliteTable(
+  "enrollment_proficiency_options",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("enrollment_proficiency_options_name_idx").on(table.name),
+    index("enrollment_proficiency_options_active_idx").on(table.active),
+  ],
+);
+
+export const enrollmentLearningReasons = sqliteTable(
+  "enrollment_learning_reasons",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("enrollment_learning_reasons_name_idx").on(table.name),
+    index("enrollment_learning_reasons_active_idx").on(table.active),
+  ],
+);
+
 export const enrollmentSubmissions = sqliteTable(
   "enrollment_submissions",
   {
@@ -118,6 +146,7 @@ export const enrollmentRequests = sqliteTable(
     fullName: text("full_name").notNull(),
     email: text("email").notNull(),
     mobile: text("mobile").notNull(),
+    country: text("country").notNull().default("Philippines"),
     province: text("province").notNull(),
     cityMunicipality: text("city_municipality").notNull(),
     facebook: text("facebook").notNull(),
@@ -125,8 +154,8 @@ export const enrollmentRequests = sqliteTable(
     otherStatusDetails: text("other_status_details"),
     occupation: text("occupation"),
     school: text("school"),
-    proficiency: text("proficiency", { enum: ["a0", "a1", "a2", "refresher"] }).notNull(),
-    learningGoal: text("learning_goal", { enum: ["career", "travel", "abroad", "hobby", "other"] }).notNull(),
+    proficiency: text("proficiency").notNull(),
+    learningGoal: text("learning_goal").notNull(),
     studiedSpanish: integer("studied_spanish", { mode: "boolean" }).notNull(),
     studyDetails: text("study_details"),
     schedule: text("schedule").notNull(),

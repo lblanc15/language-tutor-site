@@ -64,6 +64,20 @@
       "when": 1796825220000,
       "tag": "0008_enrollment_weekdays",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796870447006,
+      "tag": "0009_add_enrollment_country",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796877635510,
+      "tag": "0010_dynamic_enrollment_options",
+      "breakpoints": true
     }
   ]
 }

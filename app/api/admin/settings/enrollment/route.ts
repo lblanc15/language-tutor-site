@@ -2,7 +2,12 @@ import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { enrollmentSchedules, enrollmentTuitionPlans } from "@/lib/db/schema";
+import {
+  enrollmentLearningReasons,
+  enrollmentProficiencyOptions,
+  enrollmentSchedules,
+  enrollmentTuitionPlans,
+} from "@/lib/db/schema";
 
 const tuitionPlanSchema = z.object({
   id: z.number().int().positive().optional(),
@@ -33,9 +38,33 @@ const scheduleSchema = z.object({
   }
 });
 
+const optionSchema = z.object({
+  id: z.number().int().positive().optional(),
+  name: z.string().trim().min(1).max(150),
+  active: z.boolean(),
+  sortOrder: z.number().int().min(0),
+});
+
+function uniqueOptionNames(options: { name: string }[], context: z.RefinementCtx) {
+  const seen = new Set<string>();
+  options.forEach((option, index) => {
+    const name = option.name.toLocaleLowerCase();
+    if (seen.has(name)) {
+      context.addIssue({
+        code: "custom",
+        path: [index, "name"],
+        message: "Option names must be unique.",
+      });
+    }
+    seen.add(name);
+  });
+}
+
 const requestSchema = z.object({
   tuitionPlans: z.array(tuitionPlanSchema).min(1).max(20),
   schedules: z.array(scheduleSchema).min(1).max(50),
+  proficiencyLevels: z.array(optionSchema).min(1).max(20).superRefine(uniqueOptionNames),
+  learningReasons: z.array(optionSchema).min(1).max(30).superRefine(uniqueOptionNames),
 });
 
 export async function POST(request: Request) {
@@ -54,7 +83,16 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Please review the tuition plans and schedules." },
+      { error: "Please review the enrollment settings." },
+      { status: 400 },
+    );
+  }
+  if (
+    !parsed.data.proficiencyLevels.some((option) => option.active)
+    || !parsed.data.learningReasons.some((option) => option.active)
+  ) {
+    return NextResponse.json(
+      { error: "Keep at least one Spanish level and one learning reason active." },
       { status: 400 },
     );
   }
@@ -64,6 +102,8 @@ export async function POST(request: Request) {
     await db.batch([
       db.delete(enrollmentTuitionPlans),
       db.delete(enrollmentSchedules),
+      db.delete(enrollmentProficiencyOptions),
+      db.delete(enrollmentLearningReasons),
       db.insert(enrollmentTuitionPlans).values(
         parsed.data.tuitionPlans.map((plan) => ({
           name: plan.name,
@@ -81,6 +121,20 @@ export async function POST(request: Request) {
           endTime: schedule.endTime,
           active: schedule.active,
           sortOrder: schedule.sortOrder,
+        })),
+      ),
+      db.insert(enrollmentProficiencyOptions).values(
+        parsed.data.proficiencyLevels.map((option) => ({
+          name: option.name,
+          active: option.active,
+          sortOrder: option.sortOrder,
+        })),
+      ),
+      db.insert(enrollmentLearningReasons).values(
+        parsed.data.learningReasons.map((option) => ({
+          name: option.name,
+          active: option.active,
+          sortOrder: option.sortOrder,
         })),
       ),
     ]);
