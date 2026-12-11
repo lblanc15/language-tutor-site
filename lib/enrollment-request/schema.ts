@@ -45,7 +45,7 @@ export const facebookProfileSchema = z.string()
     "Enter a valid HTTPS Facebook profile or page link, or a profile name.",
   );
 
-export const enrollmentSchema = z.object({
+const enrollmentDetailsSchema = z.object({
   fullName: z.string().trim().min(1, "Full Name"),
   email: z.string().trim().min(1, "Email Address").email("A valid Email Address"),
   mobile: z.string().trim().min(1, "Mobile Number"),
@@ -67,7 +67,9 @@ export const enrollmentSchema = z.object({
   leadSource: z.string().trim().min(1, "How You Heard About AER"),
   contactMethod: z.string().trim().min(1, "Preferred Contact Method"),
   notes: z.string().trim(),
-}).superRefine((values, context) => {
+});
+
+function refineEnrollmentDetails(values: z.infer<typeof enrollmentDetailsSchema>, context: z.RefinementCtx) {
   if (values.currentStatus === "student" && !values.school.trim()) {
     context.addIssue({ code: "custom", path: ["school"], message: "School" });
   }
@@ -80,12 +82,25 @@ export const enrollmentSchema = z.object({
   if (values.studiedSpanish === "yes" && !values.studyDetails.trim()) {
     context.addIssue({ code: "custom", path: ["studyDetails"], message: "Previous Spanish Study Details" });
   }
-});
+}
+
+export const enrollmentSchema = z.object({
+  batchId: z.string().regex(/^[1-9]\d*$/, "Enrollment Batch")
+    .transform(Number)
+    .refine(Number.isSafeInteger, "Enrollment Batch"),
+  ...enrollmentDetailsSchema.shape,
+}).superRefine(refineEnrollmentDetails);
+
+export const enrollmentSubmissionSchema = z.object({
+  batchId: z.number().int().positive().refine(Number.isSafeInteger, "Enrollment Batch"),
+  ...enrollmentDetailsSchema.shape,
+}).superRefine(refineEnrollmentDetails);
 
 export type EnrollmentFormValues = z.input<typeof enrollmentSchema>;
 export type EnrollmentSubmission = z.output<typeof enrollmentSchema>;
 
 export const initialEnrollmentValues: EnrollmentFormValues = {
+  batchId: "",
   fullName: "",
   email: "",
   mobile: "",

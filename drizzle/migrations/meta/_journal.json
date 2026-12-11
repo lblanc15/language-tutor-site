@@ -78,6 +78,20 @@
       "when": 1796877635510,
       "tag": "0010_dynamic_enrollment_options",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796954412433,
+      "tag": "0011_early_christian_walker",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796954465258,
+      "tag": "0012_dapper_roulette",
+      "breakpoints": true
     }
   ]
 }

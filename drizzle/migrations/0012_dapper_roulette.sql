@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `enrollment_batches_single_active_idx` ON `enrollment_batches` (`active`) WHERE "enrollment_batches"."active" = 1;

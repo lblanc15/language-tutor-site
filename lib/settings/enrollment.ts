@@ -1,9 +1,10 @@
 import "server-only";
 
-import { asc } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   enrollmentLearningReasons,
+  enrollmentBatches,
   enrollmentProficiencyOptions,
   enrollmentSchedules,
   enrollmentTuitionPlans,
@@ -37,7 +38,7 @@ export type EnrollmentScheduleSetting = {
 
 export async function getEnrollmentSettings() {
   const db = await getDb();
-  const [tuitionPlans, schedules, proficiencyLevels, learningReasons] = await Promise.all([
+  const [tuitionPlans, schedules, proficiencyLevels, learningReasons, batches] = await Promise.all([
     db
       .select()
       .from(enrollmentTuitionPlans)
@@ -54,7 +55,12 @@ export async function getEnrollmentSettings() {
       .select()
       .from(enrollmentLearningReasons)
       .orderBy(asc(enrollmentLearningReasons.sortOrder), asc(enrollmentLearningReasons.id)),
+    db
+      .select()
+      .from(enrollmentBatches)
+      .orderBy(desc(enrollmentBatches.id)),
   ]);
+  const activeBatch = batches.find((batch) => batch.active);
 
   return {
     tuitionPlans: tuitionPlans.map((plan) => ({
@@ -86,6 +92,12 @@ export async function getEnrollmentSettings() {
       active: option.active,
       sortOrder: option.sortOrder,
     })) satisfies EnrollmentOptionSetting[],
+    batches: batches.map((batch) => ({
+      id: batch.id,
+      name: batch.name,
+      active: batch.active,
+    })),
+    currentBatch: activeBatch ? { id: activeBatch.id, name: activeBatch.name } : null,
   };
 }
 
@@ -97,5 +109,6 @@ export async function getActiveEnrollmentSettings() {
       schedule.active && schedule.days > 0 && schedule.startTime && schedule.endTime),
     proficiencyLevels: settings.proficiencyLevels.filter((option) => option.active),
     learningReasons: settings.learningReasons.filter((option) => option.active),
+    currentBatch: settings.currentBatch,
   };
 }

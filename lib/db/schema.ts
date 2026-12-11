@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const contactSubmissionStatus = ["NEW", "READ", "ARCHIVED"] as const;
@@ -111,6 +112,20 @@ export const enrollmentLearningReasons = sqliteTable(
   ],
 );
 
+export const enrollmentBatches = sqliteTable(
+  "enrollment_batches",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("enrollment_batches_active_idx").on(table.active),
+    uniqueIndex("enrollment_batches_single_active_idx").on(table.active).where(sql`${table.active} = 1`),
+  ],
+);
+
 export const enrollmentSubmissions = sqliteTable(
   "enrollment_submissions",
   {
@@ -165,6 +180,7 @@ export const enrollmentRequests = sqliteTable(
     leadSource: text("lead_source").notNull(),
     contactMethod: text("contact_method").notNull(),
     notes: text("notes"),
+    batchId: integer("batch_id").references(() => enrollmentBatches.id),
     status: text("status", { enum: enrollmentRequestStatus }).notNull().default("NEW"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),

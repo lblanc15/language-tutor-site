@@ -42,6 +42,11 @@ export type EnrollmentOptionSetting = {
   sortOrder: number;
 };
 
+export type EnrollmentBatchSetting = {
+  id: number;
+  name: string;
+};
+
 export type EnrollmentForm = UseFormReturn<
   EnrollmentFormValues,
   undefined,
@@ -53,6 +58,7 @@ export type EnrollmentSettingsState = {
   scheduleSettings: ScheduleSetting[];
   proficiencyLevels: EnrollmentOptionSetting[];
   learningReasons: EnrollmentOptionSetting[];
+  currentBatch: EnrollmentBatchSetting | null;
 };
 
 export type LocationState = {
