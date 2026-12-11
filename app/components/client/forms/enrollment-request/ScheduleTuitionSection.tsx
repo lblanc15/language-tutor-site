@@ -1,7 +1,7 @@
 import type { EnrollmentFormValues } from "@/lib/enrollment-request/schema";
 import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { Field, formatTuitionRate, RadioCard, SectionHeading, selectClass, SelectControl } from "./FormPrimitives";
-import type { EnrollmentForm, ScheduleSetting, TuitionPlanSetting } from "./types";
+import type { EnrollmentBatchSetting, EnrollmentForm, ScheduleSetting, TuitionPlanSetting } from "./types";
 
 const paymentMethods = ["GCash", "Maya", "Bank Transfer (BPI / BDO / UnionBank)"];
 
@@ -10,17 +10,31 @@ export function ScheduleTuitionSection({
   values,
   schedules,
   tuitionPlans,
+  currentBatch,
   update,
 }: {
   form: EnrollmentForm;
   values: EnrollmentFormValues;
   schedules: ScheduleSetting[];
   tuitionPlans: TuitionPlanSetting[];
+  currentBatch: EnrollmentBatchSetting | null;
   update: (field: keyof EnrollmentFormValues, value: string) => void;
 }) {
   return (
     <section className="border-t border-slate-200 pt-5" aria-labelledby="schedule-tuition">
-      <SectionHeading id="schedule-tuition" title="Schedule & Tuition" description="Choose your class schedule, tuition plan and payment method." />
+      <SectionHeading id="schedule-tuition" title="Schedule & Tuition" description="Your enrollment batch is set by the academy. Choose your class schedule, tuition plan and payment method." />
+      <input type="hidden" {...form.register("batchId")} />
+      <div className="mt-4">
+        <Field label="Enrollment batch" required>
+          <input
+            type="text"
+            value={currentBatch?.name ?? "No batch configured"}
+            disabled
+            aria-disabled="true"
+            className={`${selectClass} cursor-not-allowed bg-slate-100 text-slate-700 disabled:opacity-100`}
+          />
+        </Field>
+      </div>
       <div className="mt-4">
         <Field label="What schedule are you applying for?" required>
           <SelectControl className={selectClass} {...form.register("schedule")} required>

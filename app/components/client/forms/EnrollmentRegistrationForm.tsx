@@ -154,6 +154,7 @@ export const EnrollmentRegistrationForm = () => {
     scheduleSettings: [],
     proficiencyLevels: [],
     learningReasons: [],
+    currentBatch: null,
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsError, setSettingsError] = useState("");
@@ -174,7 +175,7 @@ export const EnrollmentRegistrationForm = () => {
     succeeded: submissionSucceeded,
     dialogOpen: successDialogOpen,
   } = submission;
-  const { tuitionPlans, scheduleSettings, proficiencyLevels, learningReasons } = settings;
+  const { tuitionPlans, scheduleSettings, proficiencyLevels, learningReasons, currentBatch } = settings;
   const {
     countries,
     mode: locationMode,
@@ -276,20 +277,26 @@ export const EnrollmentRegistrationForm = () => {
           schedules?: ScheduleSetting[];
           proficiencyLevels?: EnrollmentOptionSetting[];
           learningReasons?: EnrollmentOptionSetting[];
+          currentBatch?: { id: number; name: string } | null;
         };
         const loadedSettings = {
           tuitionPlans: payload.tuitionPlans ?? [],
           scheduleSettings: payload.schedules ?? [],
           proficiencyLevels: payload.proficiencyLevels ?? [],
           learningReasons: payload.learningReasons ?? [],
+          currentBatch: payload.currentBatch ?? null,
         };
         if (active) {
           setSettings(loadedSettings);
-          setSettingsError(
-            Object.values(loadedSettings).some((options) => options.length === 0)
-              ? "Enrollment options are not configured. Please contact the academy."
-              : "",
-          );
+          setValue("batchId", loadedSettings.currentBatch ? String(loadedSettings.currentBatch.id) : "", { shouldValidate: true });
+          const hasMissingSettings = loadedSettings.tuitionPlans.length === 0
+            || loadedSettings.scheduleSettings.length === 0
+            || loadedSettings.proficiencyLevels.length === 0
+            || loadedSettings.learningReasons.length === 0
+            || !loadedSettings.currentBatch;
+          setSettingsError(hasMissingSettings
+            ? "Enrollment options are not configured. Please contact the academy."
+            : "");
         }
       } catch (error) {
         if (active) {
@@ -623,6 +630,7 @@ export const EnrollmentRegistrationForm = () => {
               values={values}
               schedules={scheduleSettings}
               tuitionPlans={tuitionPlans}
+              currentBatch={currentBatch}
               update={update}
             />
             <ContactNotesSection form={form} values={values} update={update} />

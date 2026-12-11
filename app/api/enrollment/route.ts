@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { enrollmentRequests } from "@/lib/db/schema";
-import { enrollmentSchema } from "@/lib/enrollment-request/schema";
+import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 
 function nullableText(value: string) {
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const parsed = enrollmentSchema.safeParse(body);
+  const parsed = enrollmentSubmissionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Please review the submitted enrollment details." },
@@ -30,6 +30,12 @@ export async function POST(request: Request) {
   try {
     const db = await getDb();
     const settings = await getActiveEnrollmentSettings();
+    if (!settings.currentBatch) {
+      return NextResponse.json({ error: "There is no active enrollment batch." }, { status: 400 });
+    }
+    if (values.batchId !== settings.currentBatch.id) {
+      return NextResponse.json({ error: "The active enrollment batch has changed. Please reload the form." }, { status: 409 });
+    }
     const selectedPlan = settings.tuitionPlans.find((plan) => plan.name === values.tuitionPlan);
     if (!selectedPlan) {
       return NextResponse.json({ error: "The selected tuition plan is not available." }, { status: 400 });
@@ -64,6 +70,7 @@ export async function POST(request: Request) {
       leadSource: values.leadSource,
       contactMethod: values.contactMethod,
       notes: nullableText(values.notes),
+      batchId: values.batchId,
     });
 
     return NextResponse.json({ success: true }, { status: 201 });
