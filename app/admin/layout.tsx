@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { ClerkLoaded, UserButton } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
 import { AdminAccessDenied } from "./AdminAccessDenied";
 import { AdminNav } from "./_components/AdminNav";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export default async function AdminLayout({
   children,

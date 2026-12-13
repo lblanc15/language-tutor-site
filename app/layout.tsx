@@ -18,12 +18,10 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://ricospanishacademy.com'),
   title: 'Academia de Español Rico | Online Spanish Classes for Filipino Learners',
   description: 'Practical online Spanish classes tailored for Filipino learners. Master A1-A2 Spanish with live classes, expert instructors, and flexible schedules.',
   keywords: ['Learn Spanish Philippines', 'Online Spanish Classes Manila', 'BPO Spanish Bilingual', 'Academia de Espanol Rico'],
-  alternates: {
-    canonical: 'https://ricospanishacademy.com',
-  },
   openGraph: {
     title: 'Academia de Español Rico - Learn Spanish Today',
     description: 'Practical online Spanish classes tailored for Filipino learners.',
@@ -31,6 +29,20 @@ export const metadata: Metadata = {
     siteName: 'Academia de Español Rico',
     locale: 'en_PH',
     type: 'website',
+    images: [
+      {
+        url: '/assets/images/og-image.png',
+        width: 1200,
+        height: 630,
+        alt: 'Academia de Español Rico',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Academia de Español Rico - Learn Spanish Today',
+    description: 'Practical online Spanish classes tailored for Filipino learners.',
+    images: ['/assets/images/og-image.png'],
   },
 };
 
