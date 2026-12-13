@@ -30,9 +30,6 @@
   ],
   "env": {
     "preview": {
-      "vars": {
-        "EMAIL_NOTIFICATIONS_ENABLED": "false"
-      },
       "services": [
         {
           "binding": "WORKER_SELF_REFERENCE",
