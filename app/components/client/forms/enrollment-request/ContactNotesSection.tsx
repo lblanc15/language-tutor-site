@@ -1,4 +1,4 @@
-import { Field, RadioCard, SectionHeading, selectClass, SelectControl } from "./FormPrimitives";
+import { Field, RadioCard, SectionHeading, selectClass, SelectControl, textInputClass } from "./FormPrimitives";
 import type { EnrollmentFormValues } from "@/lib/enrollment-request/schema";
 import type { EnrollmentForm } from "./types";
 
@@ -32,9 +32,53 @@ export function ContactNotesSection({
         <legend className="mb-2 text-xs font-semibold text-slate-800">What is the best way to contact you? <span className="text-red-700">*</span></legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {contactMethods.map((method) => (
-            <RadioCard key={method} name="contactMethod" value={method} title={method} selected={values.contactMethod === method} required onChange={(value) => update("contactMethod", value)} />
+            <RadioCard
+              key={method}
+              name="contactMethod"
+              value={method}
+              title={method}
+              selected={values.contactMethod === method}
+              required
+              onChange={(value) => {
+                update("contactMethod", value);
+                if (value !== "Viber / WhatsApp") {
+                  form.setValue("hasDifferentViberWhatsapp", false, { shouldDirty: true, shouldValidate: true });
+                  form.setValue("viberWhatsapp", "", { shouldDirty: true, shouldValidate: true });
+                }
+              }}
+            />
           ))}
         </div>
+        {values.contactMethod === "Viber / WhatsApp" && (
+          <div className="mt-3 space-y-3 rounded-md border border-slate-200 bg-slate-50/70 p-3">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-slate-300 accent-blue-950"
+                checked={values.hasDifferentViberWhatsapp}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  form.setValue("hasDifferentViberWhatsapp", checked, { shouldDirty: true, shouldValidate: true });
+                  if (!checked) {
+                    form.setValue("viberWhatsapp", "", { shouldDirty: true, shouldValidate: true });
+                  }
+                }}
+              />
+              <span>My Viber / WhatsApp number is different from my mobile number</span>
+            </label>
+            {values.hasDifferentViberWhatsapp && (
+              <Field label="Viber / WhatsApp Number" required>
+                <input
+                  className={textInputClass}
+                  type="tel"
+                  {...form.register("viberWhatsapp")}
+                  placeholder="Enter Viber or WhatsApp number"
+                  required
+                />
+              </Field>
+            )}
+          </div>
+        )}
       </fieldset>
       <Field label="Questions, concerns, or anything else we should know about?" className="mt-4 sm:col-span-2">
         <textarea

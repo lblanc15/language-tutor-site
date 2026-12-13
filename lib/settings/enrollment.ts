@@ -6,39 +6,26 @@ import {
   enrollmentLearningReasons,
   enrollmentBatches,
   enrollmentProficiencyOptions,
+  enrollmentScheduleDays,
   enrollmentSchedules,
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
+import { normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
+import type {
+  EnrollmentOptionSetting,
+  EnrollmentScheduleSetting,
+  EnrollmentTuitionPlanSetting,
+} from "@/lib/settings/enrollment-types";
 
-export type EnrollmentOptionSetting = {
-  id: number;
-  name: string;
-  active: boolean;
-  sortOrder: number;
-};
-
-export type EnrollmentTuitionPlanSetting = {
-  id: number;
-  name: string;
-  rate: number;
-  numberOfPayments: number;
-  active: boolean;
-  sortOrder: number;
-};
-
-export type EnrollmentScheduleSetting = {
-  id: number;
-  name: string;
-  days: number;
-  startTime: string;
-  endTime: string;
-  active: boolean;
-  sortOrder: number;
-};
+export type {
+  EnrollmentOptionSetting,
+  EnrollmentScheduleSetting,
+  EnrollmentTuitionPlanSetting,
+} from "@/lib/settings/enrollment-types";
 
 export async function getEnrollmentSettings() {
   const db = await getDb();
-  const [tuitionPlans, schedules, proficiencyLevels, learningReasons, batches] = await Promise.all([
+  const [tuitionPlans, schedules, scheduleDays, proficiencyLevels, learningReasons, batches] = await Promise.all([
     db
       .select()
       .from(enrollmentTuitionPlans)
@@ -47,6 +34,10 @@ export async function getEnrollmentSettings() {
       .select()
       .from(enrollmentSchedules)
       .orderBy(asc(enrollmentSchedules.sortOrder), asc(enrollmentSchedules.id)),
+    db
+      .select()
+      .from(enrollmentScheduleDays)
+      .orderBy(asc(enrollmentScheduleDays.dayId)),
     db
       .select()
       .from(enrollmentProficiencyOptions)
@@ -61,6 +52,12 @@ export async function getEnrollmentSettings() {
       .orderBy(desc(enrollmentBatches.id)),
   ]);
   const activeBatch = batches.find((batch) => batch.active);
+  const daysBySchedule = new Map<number, number[]>();
+  for (const row of scheduleDays) {
+    const existing = daysBySchedule.get(row.scheduleId) ?? [];
+    existing.push(row.dayId);
+    daysBySchedule.set(row.scheduleId, existing);
+  }
 
   return {
     tuitionPlans: tuitionPlans.map((plan) => ({
@@ -68,13 +65,14 @@ export async function getEnrollmentSettings() {
       name: plan.name,
       rate: plan.rate,
       numberOfPayments: plan.numberOfPayments,
+      featured: plan.featured,
       active: plan.active,
       sortOrder: plan.sortOrder,
     })) satisfies EnrollmentTuitionPlanSetting[],
     schedules: schedules.map((schedule) => ({
       id: schedule.id,
       name: schedule.name,
-      days: schedule.days,
+      dayIds: normalizeEnrollmentDayIds(daysBySchedule.get(schedule.id) ?? []),
       startTime: schedule.startTime ?? "",
       endTime: schedule.endTime ?? "",
       active: schedule.active,
@@ -106,7 +104,7 @@ export async function getActiveEnrollmentSettings() {
   return {
     tuitionPlans: settings.tuitionPlans.filter((plan) => plan.active),
     schedules: settings.schedules.filter((schedule) =>
-      schedule.active && schedule.days > 0 && schedule.startTime && schedule.endTime),
+      schedule.active && schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime),
     proficiencyLevels: settings.proficiencyLevels.filter((option) => option.active),
     learningReasons: settings.learningReasons.filter((option) => option.active),
     currentBatch: settings.currentBatch,

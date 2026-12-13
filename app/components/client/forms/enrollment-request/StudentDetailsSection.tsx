@@ -244,8 +244,8 @@ export function StudentDetailsSection({
           </div>
         </fieldset>
         {values.currentStatus === "student" && (
-          <Field label="School" required>
-            <input className={textInputClass} {...register("school")} placeholder="Enter school" required />
+          <Field label="Course" required>
+            <input className={textInputClass} {...register("course")} placeholder="Enter course" required />
           </Field>
         )}
         {values.currentStatus === "working" && (

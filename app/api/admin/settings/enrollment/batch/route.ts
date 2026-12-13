@@ -1,7 +1,7 @@
-import { auth } from "@clerk/nextjs/server";
 import { count, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { enrollmentBatches, enrollmentRequests } from "@/lib/db/schema";
 import { getEnrollmentSettings } from "@/lib/settings/enrollment";
@@ -27,22 +27,8 @@ const deleteBatchSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const { has } = await auth();
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = createBatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Enter a batch name of 1 to 100 characters." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, createBatchSchema, "Enter a batch name of 1 to 100 characters.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const settings = await getEnrollmentSettings();
@@ -65,22 +51,8 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const { has } = await auth();
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = updateBatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Enter valid batch details." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, updateBatchSchema, "Enter valid batch details.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const db = await getDb();
@@ -126,22 +98,8 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const { has } = await auth();
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = deleteBatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Select a valid enrollment batch." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, deleteBatchSchema, "Select a valid enrollment batch.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const db = await getDb();

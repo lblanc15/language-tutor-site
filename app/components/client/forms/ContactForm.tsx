@@ -14,14 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { contactFormSchema, type ContactFormValues } from "@/lib/contact/schema";
+import { readJsonResponse } from "@/lib/utils";
 import { z } from "zod";
-
-const formSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.email("Please enter a valid email address"),
-  inquiryTopic: z.string().min(1, "Please select a topic"),
-  message: z.string().min(10, "Message must be at least 10 characters"),
-});
 
 const topicsResponseSchema = z.object({
   topics: z.array(
@@ -33,7 +28,7 @@ const topicsResponseSchema = z.object({
 });
 const topicsErrorSchema = z.object({ error: z.string() });
 
-type FormData = z.infer<typeof formSchema>;
+type FormData = ContactFormValues;
 
 export const ContactForm = () => {
   const [topics, setTopics] = useState<z.infer<typeof topicsResponseSchema>["topics"]>([]);
@@ -51,7 +46,7 @@ export const ContactForm = () => {
     setValue,
     formState: { errors, isSubmitting, isSubmitSuccessful, isDirty },
   } = useForm<FormData>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(contactFormSchema),
     mode: "onChange",
     defaultValues: {
       name: "",
@@ -72,7 +67,7 @@ export const ContactForm = () => {
 
     try {
       const response = await fetch("/api/contact/topics", { cache: "no-store" });
-      const result: unknown = await response.json().catch(() => null);
+      const result = await readJsonResponse<unknown>(response);
       const parsedTopics = topicsResponseSchema.safeParse(result);
 
       if (!response.ok || !parsedTopics.success) {
@@ -111,7 +106,7 @@ export const ContactForm = () => {
         body: JSON.stringify(data),
       });
 
-      const result = (await response.json().catch(() => null)) as { error?: string } | null;
+      const result = await readJsonResponse<{ error?: string }>(response);
 
       if (!response.ok) {
         setError("root", {

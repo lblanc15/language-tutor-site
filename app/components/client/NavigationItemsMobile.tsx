@@ -1,22 +1,14 @@
 "use client";
 
 import { useActiveSection } from "@/app/hooks/useActiveSection";
-import { BookOpen, CircleQuestionMark, Home, Mail, User } from "lucide-react";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
+import { SITE_NAV_ITEMS, SITE_SECTION_IDS } from "./nav-items";
 
-export const NavigationItemsMobile = () => { 
-  const ITEMS = [
-    { label: "Home", Icon: Home },
-    { label: "Courses", Icon: BookOpen },
-    { label: "Founders", Icon: User },
-    { label: "Faq", Icon: CircleQuestionMark },
-    { label: "Contact", Icon: Mail },
-  ];
-  const IDS = ITEMS.map(({ label }) => label);
-  const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
+export const NavigationItemsMobile = () => {
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const hasAnimated = useRef(false);
-  const { active, scrollToSection } = useActiveSection(IDS);
+  const { active, scrollToSection } = useActiveSection(SITE_SECTION_IDS);
 
   useEffect(() => {
     itemRefs.current.forEach((el, i) => {
@@ -48,24 +40,27 @@ export const NavigationItemsMobile = () => {
   };
 
   return (
-    <ul className="flex items-center justify-around  gap-8 font-body">
-      {ITEMS.map(({ label, Icon }, i) => (
-        <li
-          key={label}
-          ref={(el: HTMLLIElement | null) => void (itemRefs.current[i] = el)}
-          onClick={() => scrollToSection(i)}
-          onMouseEnter={() => handleHoverEnter(i)}
-          onMouseLeave={() => handleHoverLeave(i)}
-          className={`cursor-pointer select-none transition-transform flex flex-col items-center justify-center gap-1 ${active === i ? "font-bold" : ""}`}
-          role="button"
-          aria-current={active === i ? "page" : undefined}
-        >
-          <Icon size={18} color={active === i ? "rgb(30, 58, 138)" : "currentColor"} />
-          <span className={`text-xs ${active === i ? "text-blue-950" : "text-gray-700"}`}>
-            {label}
-          </span>
+    <ul className="flex items-center justify-around gap-8 font-body">
+      {SITE_NAV_ITEMS.map(({ label, Icon }, i) => (
+        <li key={label}>
+          <button
+            type="button"
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
+            onClick={() => scrollToSection(i)}
+            onMouseEnter={() => handleHoverEnter(i)}
+            onMouseLeave={() => handleHoverLeave(i)}
+            className={`cursor-pointer select-none transition-transform flex flex-col items-center justify-center gap-1 ${active === i ? "font-bold" : ""}`}
+            aria-current={active === i ? "page" : undefined}
+          >
+            <Icon size={18} color={active === i ? "rgb(30, 58, 138)" : "currentColor"} />
+            <span className={`text-xs ${active === i ? "text-blue-950" : "text-gray-700"}`}>
+              {label}
+            </span>
+          </button>
         </li>
       ))}
     </ul>
-  )
-}
+  );
+};

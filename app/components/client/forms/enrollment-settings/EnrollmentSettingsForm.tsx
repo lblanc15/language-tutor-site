@@ -2,18 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useReducer, useRef, useState, type ReactNode } from "react";
-import { BadgeDollarSign, CalendarDays, GraduationCap, LoaderCircle, Plus, Target, UsersRound } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { BadgeDollarSign, CalendarDays, GraduationCap, Plus, Target, UsersRound } from "lucide-react";
 import { toast } from "sonner";
+import { ADMIN_CARD_CLASS, ADMIN_PRIMARY_BUTTON_CLASS } from "@/app/admin/_components/AdminUI";
+import { Button } from "@/components/ui/button";
+import { readJsonResponse } from "@/lib/utils";
+import { BatchSettingsDialog } from "./BatchSettingsDialog";
 import {
   EnrollmentSettingsDeleteDialog,
   type EnrollmentSettingsDeleteTarget,
@@ -117,6 +111,8 @@ function enrollmentSettingsReducer(
         : state;
     case "sort-settings":
       return { ...state, ...action.settings };
+    case "set-schedules":
+      return { ...state, schedules: action.schedules };
     case "request-start":
       return { ...state, saving: true, savingAction: action.actionKey };
     case "request-fail":
@@ -136,12 +132,14 @@ function enrollmentSettingsReducer(
 }
 
 export function EnrollmentSettingsForm({
+  initialSection = "tuition",
   tuitionPlans: initialPlans,
   schedules: initialSchedules,
   proficiencyLevels: initialProficiencyLevels,
   learningReasons: initialLearningReasons,
   batches: initialBatches,
 }: {
+  initialSection?: SettingsSection;
   tuitionPlans: TuitionPlan[];
   schedules: Schedule[];
   proficiencyLevels: ChoiceOption[];
@@ -154,13 +152,15 @@ export function EnrollmentSettingsForm({
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [batchDialogMode, setBatchDialogMode] = useState<"add" | "edit">("add");
   const [batchDialogTarget, setBatchDialogTarget] = useState<EnrollmentBatch | null>(null);
+  const [batchDialogError, setBatchDialogError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<EnrollmentSettingsDeleteTarget | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [state, dispatch] = useReducer(enrollmentSettingsReducer, {
     tuitionPlans: initialPlans,
     schedules: initialSchedules,
     proficiencyLevels: initialProficiencyLevels,
     learningReasons: initialLearningReasons,
-    selectedSection: "tuition",
+    selectedSection: initialSection,
     saving: false,
     savingAction: null,
     editingItem: null,
@@ -186,6 +186,7 @@ export function EnrollmentSettingsForm({
   const savingRef = useRef(false);
   const sortSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const sortVersionRef = useRef(0);
+
   const selectedSectionInfo = settingsSections[selectedSection];
   const selectedItemCount = selectedSection === "tuition"
     ? tuitionPlans.length
@@ -209,307 +210,369 @@ export function EnrollmentSettingsForm({
         ? "Add level"
         : selectedSection === "learningReasons" ? "Add reason" : "Add batch";
 
+  const selectSection = (section: SettingsSection) => {
+    dispatch({ type: "select-section", section });
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", section);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  };
+
   const openBatchDialog = (mode: "add" | "edit", batch?: EnrollmentBatch) => {
     setBatchDialogMode(mode);
     setBatchDialogTarget(batch ?? null);
     setNewBatchName(batch?.name ?? "");
+    setBatchDialogError("");
     setBatchDialogOpen(true);
   };
 
-  const saveBatch = async () => {
-    const name = newBatchName.trim();
-    if (!name) {
-      toast.error("Enter a batch name before adding it.");
-      return;
-    }
-    if (name.length > 100) {
-      toast.error("Batch names must be 100 characters or fewer.");
-      return;
-    }
-    if (batchDialogMode === "edit" && !batchDialogTarget) {
-      toast.error("Select a batch to edit.");
-      return;
-    }
-    if (savingRef.current) return;
-
-    savingRef.current = true;
-    dispatch({ type: "request-start", actionKey: `batch-${batchDialogMode}` });
-    try {
-      const response = await fetch("/api/admin/settings/enrollment/batch", {
-        method: batchDialogMode === "edit" ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(batchDialogMode === "edit"
-          ? { action: "rename", batchId: batchDialogTarget?.id, name }
-          : { name }),
-      });
-      const result = await response.json() as { error?: string; batches?: EnrollmentBatch[] };
-      if (!response.ok || !result.batches) {
-        dispatch({ type: "request-fail" });
-        toast.error(result.error ?? `Unable to ${batchDialogMode} the batch.`, { id: "enrollment-batch-save" });
-        return;
-      }
-
-      dispatch({ type: "request-success", settings: currentSettings });
-      setBatches(result.batches);
-      setNewBatchName("");
-      setBatchDialogOpen(false);
-      setBatchDialogTarget(null);
-      toast.success(batchDialogMode === "edit" ? "Batch name updated." : "Batch added successfully.", { id: "enrollment-batch-save" });
-      router.refresh();
-    } catch {
-      dispatch({ type: "request-fail" });
-      toast.error(`Unable to ${batchDialogMode} the batch. Please try again.`, { id: "enrollment-batch-save" });
-    } finally {
-      savingRef.current = false;
-    }
+  const openDeleteDialog = (target: EnrollmentSettingsDeleteTarget) => {
+    setDeleteError("");
+    setDeleteTarget(target);
   };
 
-  const activateBatch = async (batchId: number) => {
-    if (savingRef.current) return;
-
-    savingRef.current = true;
-    dispatch({ type: "request-start", actionKey: `batch-activate-${batchId}` });
-    try {
-      const response = await fetch("/api/admin/settings/enrollment/batch", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "activate", batchId }),
-      });
-      const result = await response.json() as { error?: string; batches?: EnrollmentBatch[] };
-      if (!response.ok || !result.batches) {
-        dispatch({ type: "request-fail" });
-        toast.error(result.error ?? "Unable to activate the batch.", { id: "enrollment-batch-activate" });
-        return;
-      }
-
-      dispatch({ type: "request-success", settings: currentSettings });
-      setBatches(result.batches);
-      toast.success("Active batch updated.", { id: "enrollment-batch-activate" });
-      router.refresh();
-    } catch {
-      dispatch({ type: "request-fail" });
-      toast.error("Unable to activate the batch. Please try again.", { id: "enrollment-batch-activate" });
-    } finally {
-      savingRef.current = false;
-    }
+  const closeDeleteDialog = () => {
+    setDeleteError("");
+    setDeleteTarget(null);
   };
 
-  const deleteBatch = async (batchId: number) => {
+  const runMutation = async <TResult extends { error?: string }>({
+    url,
+    method,
+    payload,
+    actionKey,
+    toastId,
+    fallbackError,
+    networkError,
+    successMessage,
+    errorTarget = "toast",
+    awaitSortQueue = false,
+    validateResponse,
+    onSuccess,
+  }: {
+    url: string;
+    method: "POST" | "PATCH" | "DELETE";
+    payload: unknown;
+    actionKey: string;
+    toastId: string;
+    fallbackError: string;
+    networkError?: string;
+    successMessage: string;
+    errorTarget?: "toast" | "editor" | "delete" | "batch";
+    awaitSortQueue?: boolean;
+    validateResponse?: (result: TResult | null) => boolean;
+    onSuccess: (result: TResult) => Partial<EnrollmentSettingsData> | void;
+  }) => {
     if (savingRef.current) return false;
 
-    savingRef.current = true;
-    dispatch({ type: "request-start", actionKey: `batch-delete-${batchId}` });
-    try {
-      const response = await fetch("/api/admin/settings/enrollment/batch", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ batchId }),
-      });
-      const result = await response.json() as { error?: string; batches?: EnrollmentBatch[] };
-      if (!response.ok || !result.batches) {
-        dispatch({ type: "request-fail" });
-        toast.error(result.error ?? "Unable to delete the batch.", { id: "enrollment-batch-delete" });
-        return false;
-      }
-
-      dispatch({ type: "request-success", settings: currentSettings });
-      setBatches(result.batches);
-      toast.success("Batch deleted.", { id: "enrollment-batch-delete" });
-      router.refresh();
-      return true;
-    } catch {
-      dispatch({ type: "request-fail" });
-      toast.error("Unable to delete the batch. Please try again.", { id: "enrollment-batch-delete" });
+    const reportError = (message: string) => {
+      if (errorTarget === "editor") dispatch({ type: "editor-error", error: message });
+      else if (errorTarget === "delete") setDeleteError(message);
+      else if (errorTarget === "batch") setBatchDialogError(message);
+      toast.error(message, { id: toastId });
       return false;
-    } finally {
-      savingRef.current = false;
-    }
-  };
+    };
 
-  const openNewPlan = () => {
-    dispatch({ type: "open-editor", item: {
-      type: "plan",
-      isNew: true,
-      value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, active: true, sortOrder: tuitionPlans.length },
-    } });
-  };
-
-  const openNewSchedule = () => {
-    dispatch({ type: "open-editor", item: {
-      type: "schedule",
-      isNew: true,
-      value: { id: Date.now(), name: "", days: 0, startTime: "", endTime: "", active: true, sortOrder: schedules.length },
-    } });
-  };
-
-  const openNewOption = (category: ChoiceCategory) => {
-    const options = category === "proficiency" ? proficiencyLevels : learningReasons;
-    dispatch({ type: "open-editor", item: {
-      type: category,
-      isNew: true,
-      value: { id: Date.now(), name: "", active: true, sortOrder: options.length },
-    } });
-  };
-
-  const addSelectedSetting = () => {
-    if (selectedSection === "batch") {
-      openBatchDialog("add");
-    } else if (selectedSection === "tuition") {
-      openNewPlan();
-    } else if (selectedSection === "schedules") {
-      openNewSchedule();
-    } else {
-      openNewOption(selectedSection === "proficiency" ? "proficiency" : "learningReason");
-    }
-  };
-
-  const persistSettings = async (settings: EnrollmentSettingsData, actionKey: string) => {
-    if (savingRef.current) return false;
-
-    if (!settings.tuitionPlans.length || !settings.schedules.length) {
-      toast.error("At least one tuition plan and one class schedule must remain.");
-      return false;
-    }
-    if (
-      settings.tuitionPlans.length > 20
-      || settings.schedules.length > 50
-      || settings.proficiencyLevels.length > 20
-      || settings.learningReasons.length > 30
-    ) {
-      toast.error("This category has reached its maximum number of items.");
-      return false;
-    }
-    if (
-      !settings.proficiencyLevels.some((option) => option.active)
-      || !settings.learningReasons.some((option) => option.active)
-    ) {
-      toast.error("At least one Spanish level and one learning reason must remain active.");
-      return false;
-    }
+    if (errorTarget === "batch") setBatchDialogError("");
+    if (errorTarget === "delete") setDeleteError("");
 
     savingRef.current = true;
     dispatch({ type: "request-start", actionKey });
 
     try {
-      await sortSaveQueueRef.current;
-      const response = await fetch("/api/admin/settings/enrollment", {
-        method: "POST",
+      if (awaitSortQueue) await sortSaveQueueRef.current;
+
+      const response = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) {
+      const result = await readJsonResponse<TResult>(response);
+      const valid = validateResponse ? validateResponse(result) : true;
+      if (!response.ok || !result || !valid) {
         dispatch({ type: "request-fail" });
-        toast.error(result.error ?? "Unable to save enrollment settings. Please try again.", { id: "enrollment-settings-save" });
-        return false;
+        return reportError(result?.error ?? fallbackError);
       }
 
-      dispatch({ type: "request-success", settings });
-      toast.success("Enrollment settings saved successfully.", { id: "enrollment-settings-save" });
+      const settingsPatch = onSuccess(result) ?? {};
+      dispatch({ type: "request-success", settings: settingsPatch });
+      toast.success(successMessage, { id: toastId });
       router.refresh();
       return true;
     } catch {
       dispatch({ type: "request-fail" });
-      toast.error("Unable to save enrollment settings. Please try again.", { id: "enrollment-settings-save" });
-      return false;
+      return reportError(networkError ?? fallbackError);
     } finally {
       savingRef.current = false;
     }
   };
 
-  const persistSort = (settings: EnrollmentSettingsData, previousSettings: EnrollmentSettingsData) => {
+  const runQueuedSort = <TResult extends { error?: string }>({
+    applyOptimistic,
+    revertOptimistic,
+    url,
+    method,
+    payload,
+    fallbackError,
+    onSuccess,
+  }: {
+    applyOptimistic: () => void;
+    revertOptimistic: () => void;
+    url: string;
+    method: "POST" | "PATCH";
+    payload: unknown;
+    fallbackError: string;
+    onSuccess?: (result: TResult, isLatest: () => boolean) => void;
+  }) => {
     if (savingRef.current) return;
 
     const version = ++sortVersionRef.current;
-    dispatch({ type: "sort-settings", settings });
+    const isLatest = () => sortVersionRef.current === version;
+    applyOptimistic();
 
     const request = sortSaveQueueRef.current.then(async () => {
-      const response = await fetch("/api/admin/settings/enrollment", {
-        method: "POST",
+      const response = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) {
-        throw new Error(result.error ?? "Unable to save the new item order.");
+      const result = await readJsonResponse<TResult>(response);
+      if (!response.ok || !result) {
+        throw new Error(result?.error ?? fallbackError);
       }
+      onSuccess?.(result, isLatest);
     });
 
     sortSaveQueueRef.current = request.catch(() => undefined);
     void request.catch((error: unknown) => {
-      if (sortVersionRef.current === version) {
-        dispatch({ type: "sort-settings", settings: previousSettings });
-      }
+      if (isLatest()) revertOptimistic();
       toast.error(
-        error instanceof Error ? error.message : "Unable to save the new item order. Please try again.",
+        error instanceof Error ? error.message : `${fallbackError} Please try again.`,
         { id: "enrollment-settings-sort" },
       );
+    });
+  };
+
+  const saveBatch = async () => {
+    const name = newBatchName.trim();
+    if (!name) {
+      setBatchDialogError("Enter a batch name before saving.");
+      return;
+    }
+    if (name.length > 100) {
+      setBatchDialogError("Batch names must be 100 characters or fewer.");
+      return;
+    }
+    if (batchDialogMode === "edit" && !batchDialogTarget) {
+      setBatchDialogError("Select a batch to edit.");
+      return;
+    }
+
+    await runMutation<{ error?: string; batches?: EnrollmentBatch[] }>({
+      url: "/api/admin/settings/enrollment/batch",
+      method: batchDialogMode === "edit" ? "PATCH" : "POST",
+      payload: batchDialogMode === "edit"
+        ? { action: "rename", batchId: batchDialogTarget?.id, name }
+        : { name },
+      actionKey: `batch-${batchDialogMode}`,
+      toastId: "enrollment-batch-save",
+      fallbackError: `Unable to ${batchDialogMode} the batch.`,
+      networkError: `Unable to ${batchDialogMode} the batch. Please try again.`,
+      successMessage: batchDialogMode === "edit" ? "Batch name updated." : "Batch added successfully.",
+      errorTarget: "batch",
+      validateResponse: (result) => Boolean(result?.batches),
+      onSuccess: (result) => {
+        setBatches(result.batches!);
+        setNewBatchName("");
+        setBatchDialogError("");
+        setBatchDialogOpen(false);
+        setBatchDialogTarget(null);
+      },
+    });
+  };
+
+  const activateBatch = (batchId: number) =>
+    runMutation<{ error?: string; batches?: EnrollmentBatch[] }>({
+      url: "/api/admin/settings/enrollment/batch",
+      method: "PATCH",
+      payload: { action: "activate", batchId },
+      actionKey: `batch-activate-${batchId}`,
+      toastId: "enrollment-batch-activate",
+      fallbackError: "Unable to activate the batch.",
+      networkError: "Unable to activate the batch. Please try again.",
+      successMessage: "Active batch updated.",
+      validateResponse: (result) => Boolean(result?.batches),
+      onSuccess: (result) => setBatches(result.batches!),
+    });
+
+  const deleteBatch = (batchId: number) =>
+    runMutation<{ error?: string; batches?: EnrollmentBatch[] }>({
+      url: "/api/admin/settings/enrollment/batch",
+      method: "DELETE",
+      payload: { batchId },
+      actionKey: `batch-delete-${batchId}`,
+      toastId: "enrollment-batch-delete",
+      fallbackError: "Unable to delete the batch.",
+      networkError: "Unable to delete the batch. Please try again.",
+      successMessage: "Batch deleted.",
+      errorTarget: "delete",
+      validateResponse: (result) => Boolean(result?.batches),
+      onSuccess: (result) => setBatches(result.batches!),
+    });
+
+  const addSelectedSetting = () => {
+    if (selectedSection === "batch") {
+      openBatchDialog("add");
+    } else if (selectedSection === "tuition") {
+      dispatch({ type: "open-editor", item: {
+        type: "plan",
+        isNew: true,
+        value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, featured: false, active: true, sortOrder: tuitionPlans.length },
+      } });
+    } else if (selectedSection === "schedules") {
+      dispatch({ type: "open-editor", item: {
+        type: "schedule",
+        isNew: true,
+        value: { id: Date.now(), name: "", dayIds: [], startTime: "", endTime: "", active: true, sortOrder: schedules.length },
+      } });
+    } else {
+      const category: ChoiceCategory = selectedSection === "proficiency" ? "proficiency" : "learningReason";
+      const options = category === "proficiency" ? proficiencyLevels : learningReasons;
+      dispatch({ type: "open-editor", item: {
+        type: category,
+        isNew: true,
+        value: { id: Date.now(), name: "", active: true, sortOrder: options.length },
+      } });
+    }
+  };
+
+  const persistSettings = async (
+    settings: Pick<EnrollmentSettingsData, "tuitionPlans" | "proficiencyLevels" | "learningReasons">,
+    actionKey: string,
+    errorTarget: "toast" | "editor" | "delete" = "toast",
+  ) => {
+    const failClient = (message: string) => {
+      if (errorTarget === "editor") dispatch({ type: "editor-error", error: message });
+      else if (errorTarget === "delete") setDeleteError(message);
+      toast.error(message, { id: "enrollment-settings-save" });
+      return false;
+    };
+
+    if (settings.tuitionPlans.length > 20 || settings.proficiencyLevels.length > 20 || settings.learningReasons.length > 30) {
+      return failClient("This category has reached its maximum number of items.");
+    }
+    if (
+      (settings.proficiencyLevels.length > 0 && !settings.proficiencyLevels.some((option) => option.active))
+      || (settings.learningReasons.length > 0 && !settings.learningReasons.some((option) => option.active))
+    ) {
+      return failClient("At least one Spanish level and one learning reason must remain active.");
+    }
+
+    return runMutation<{
+      error?: string;
+      tuitionPlans?: TuitionPlan[];
+      proficiencyLevels?: ChoiceOption[];
+      learningReasons?: ChoiceOption[];
+    }>({
+      url: "/api/admin/settings/enrollment",
+      method: "POST",
+      payload: settings,
+      actionKey,
+      toastId: "enrollment-settings-save",
+      fallbackError: "Unable to save enrollment settings. Please try again.",
+      successMessage: "Enrollment settings saved successfully.",
+      errorTarget,
+      awaitSortQueue: true,
+      onSuccess: (result) => ({
+        tuitionPlans: result.tuitionPlans ?? settings.tuitionPlans,
+        proficiencyLevels: result.proficiencyLevels ?? settings.proficiencyLevels,
+        learningReasons: result.learningReasons ?? settings.learningReasons,
+      }),
     });
   };
 
   const reorderSettings = (section: SettingsSection, sourceId: number, targetId: number) => {
     if (savingRef.current) return;
 
-    if (section === "tuition") {
-      const reordered = reorderById(tuitionPlans, sourceId, targetId);
-      if (reordered !== tuitionPlans) {
-        persistSort(
-          { ...currentSettings, tuitionPlans: reordered },
-          currentSettings,
-        );
-      }
-      return;
-    }
-
     if (section === "schedules") {
       const reordered = reorderById(schedules, sourceId, targetId);
-      if (reordered !== schedules) {
-        persistSort(
-          { ...currentSettings, schedules: reordered },
-          currentSettings,
-        );
-      }
+      if (reordered === schedules) return;
+      const previousSchedules = schedules;
+      runQueuedSort<{ error?: string; schedules?: Schedule[] }>({
+        applyOptimistic: () => dispatch({ type: "set-schedules", schedules: reordered }),
+        revertOptimistic: () => dispatch({ type: "set-schedules", schedules: previousSchedules }),
+        url: "/api/admin/settings/enrollment/schedule",
+        method: "PATCH",
+        payload: { action: "reorder", scheduleIds: reordered.map((s) => s.id) },
+        fallbackError: "Unable to save the new schedule order.",
+        onSuccess: (result, isLatest) => {
+          if (result.schedules && isLatest()) {
+            dispatch({ type: "set-schedules", schedules: result.schedules });
+          }
+        },
+      });
       return;
     }
 
-    const options = section === "proficiency" ? proficiencyLevels : learningReasons;
-    const reordered = reorderById(options, sourceId, targetId);
-    if (reordered === options) return;
+    const nextSettings: EnrollmentSettingsData | null = section === "tuition"
+      ? (() => {
+          const reordered = reorderById(tuitionPlans, sourceId, targetId);
+          return reordered === tuitionPlans ? null : { ...currentSettings, tuitionPlans: reordered };
+        })()
+      : (() => {
+          const options = section === "proficiency" ? proficiencyLevels : learningReasons;
+          const reordered = reorderById(options, sourceId, targetId);
+          if (reordered === options) return null;
+          return section === "proficiency"
+            ? { ...currentSettings, proficiencyLevels: reordered }
+            : { ...currentSettings, learningReasons: reordered };
+        })();
 
-    persistSort(section === "proficiency"
-      ? { ...currentSettings, proficiencyLevels: reordered }
-      : { ...currentSettings, learningReasons: reordered }, currentSettings);
+    if (!nextSettings) return;
+    const previousSettings = currentSettings;
+    runQueuedSort({
+      applyOptimistic: () => dispatch({ type: "sort-settings", settings: nextSettings }),
+      revertOptimistic: () => dispatch({ type: "sort-settings", settings: previousSettings }),
+      url: "/api/admin/settings/enrollment",
+      method: "POST",
+      payload: {
+        tuitionPlans: nextSettings.tuitionPlans,
+        proficiencyLevels: nextSettings.proficiencyLevels,
+        learningReasons: nextSettings.learningReasons,
+      },
+      fallbackError: "Unable to save the new item order.",
+    });
   };
 
-  const togglePlan = (id: number) => {
-    void persistSettings({
-      ...currentSettings,
-      tuitionPlans: tuitionPlans.map((plan) =>
-        plan.id === id ? { ...plan, active: !plan.active } : plan),
-    }, `plan-toggle-${id}`);
-  };
+  const toggleSchedule = (id: number) =>
+    runMutation<{ error?: string; schedules?: Schedule[] }>({
+      url: "/api/admin/settings/enrollment/schedule",
+      method: "PATCH",
+      payload: { action: "toggle", scheduleId: id },
+      actionKey: `schedule-toggle-${id}`,
+      toastId: "enrollment-schedule-toggle",
+      fallbackError: "Unable to update the schedule.",
+      networkError: "Unable to update the schedule. Please try again.",
+      successMessage: "Schedule status updated.",
+      awaitSortQueue: true,
+      validateResponse: (result) => Boolean(result?.schedules),
+      onSuccess: (result) => ({ schedules: result.schedules }),
+    });
 
-  const deletePlan = (id: number) => {
-    return persistSettings({
-      ...currentSettings,
-      tuitionPlans: tuitionPlans.filter((plan) => plan.id !== id),
-    }, `plan-delete-${id}`);
-  };
-
-  const toggleSchedule = (id: number) => {
-    void persistSettings({
-      ...currentSettings,
-      schedules: schedules.map((schedule) =>
-        schedule.id === id ? { ...schedule, active: !schedule.active } : schedule),
-    }, `schedule-toggle-${id}`);
-  };
-
-  const deleteSchedule = (id: number) => {
-    return persistSettings({
-      ...currentSettings,
-      schedules: schedules.filter((schedule) => schedule.id !== id),
-    }, `schedule-delete-${id}`);
-  };
+  const deleteSchedule = (id: number) =>
+    runMutation<{ error?: string; schedules?: Schedule[] }>({
+      url: "/api/admin/settings/enrollment/schedule",
+      method: "DELETE",
+      payload: { scheduleId: id },
+      actionKey: `schedule-delete-${id}`,
+      toastId: "enrollment-schedule-delete",
+      fallbackError: "Unable to delete the schedule.",
+      networkError: "Unable to delete the schedule. Please try again.",
+      successMessage: "Schedule deleted.",
+      errorTarget: "delete",
+      awaitSortQueue: true,
+      validateResponse: (result) => Boolean(result?.schedules),
+      onSuccess: (result) => ({ schedules: result.schedules }),
+    });
 
   const toggleOption = (category: ChoiceCategory, id: number) => {
     const options = category === "proficiency" ? proficiencyLevels : learningReasons;
@@ -519,32 +582,16 @@ export function EnrollmentSettingsForm({
     const updatedOptions = options.map((option) =>
       option.id === id ? { ...option, active: !option.active } : option);
     void persistSettings(category === "proficiency"
-      ? { ...currentSettings, proficiencyLevels: updatedOptions }
-      : { ...currentSettings, learningReasons: updatedOptions }, `option-${category}-toggle-${id}`);
+      ? { tuitionPlans, proficiencyLevels: updatedOptions, learningReasons }
+      : { tuitionPlans, proficiencyLevels, learningReasons: updatedOptions }, `option-${category}-toggle-${id}`);
   };
 
   const deleteOption = (category: ChoiceCategory, id: number) => {
     const updatedOptions = (category === "proficiency" ? proficiencyLevels : learningReasons)
       .filter((option) => option.id !== id);
     return persistSettings(category === "proficiency"
-      ? { ...currentSettings, proficiencyLevels: updatedOptions }
-      : { ...currentSettings, learningReasons: updatedOptions }, `option-${category}-delete-${id}`);
-  };
-
-  const requestDeletePlan = (id: number) => {
-    const plan = tuitionPlans.find((item) => item.id === id);
-    if (plan) setDeleteTarget({ type: "plan", id });
-  };
-
-  const requestDeleteSchedule = (id: number) => {
-    const schedule = schedules.find((item) => item.id === id);
-    if (schedule) setDeleteTarget({ type: "schedule", id });
-  };
-
-  const requestDeleteOption = (category: ChoiceCategory, id: number) => {
-    const options = category === "proficiency" ? proficiencyLevels : learningReasons;
-    const option = options.find((item) => item.id === id);
-    if (option) setDeleteTarget({ type: category, id });
+      ? { tuitionPlans, proficiencyLevels: updatedOptions, learningReasons }
+      : { tuitionPlans, proficiencyLevels, learningReasons: updatedOptions }, `option-${category}-delete-${id}`, "delete");
   };
 
   const confirmDelete = async () => {
@@ -553,23 +600,32 @@ export function EnrollmentSettingsForm({
     const deleted = deleteTarget.type === "batch"
       ? await deleteBatch(deleteTarget.id)
       : deleteTarget.type === "plan"
-        ? await deletePlan(deleteTarget.id)
+        ? await persistSettings({
+            tuitionPlans: tuitionPlans.filter((plan) => plan.id !== deleteTarget.id),
+            proficiencyLevels,
+            learningReasons,
+          }, `plan-delete-${deleteTarget.id}`, "delete")
         : deleteTarget.type === "schedule"
           ? await deleteSchedule(deleteTarget.id)
           : await deleteOption(deleteTarget.type, deleteTarget.id);
-    if (deleted) setDeleteTarget(null);
+    if (deleted) closeDeleteDialog();
   };
 
   const saveEditingItem = async () => {
     if (!editingItem) return;
     dispatch({ type: "editor-error", error: "" });
 
-    if (!editingItem.value.name.trim()) {
+    const trimmedName = editingItem.value.name.trim();
+    if (!trimmedName) {
       dispatch({ type: "editor-error", error: "Enter a name before saving." });
       return;
     }
 
     if (editingItem.type === "plan") {
+      if (trimmedName.length > 100) {
+        dispatch({ type: "editor-error", error: "Plan names must be 100 characters or fewer." });
+        return;
+      }
       if (!Number.isInteger(editingItem.value.rate) || editingItem.value.rate < 1) {
         dispatch({ type: "editor-error", error: "Enter a valid rate greater than zero." });
         return;
@@ -579,19 +635,24 @@ export function EnrollmentSettingsForm({
         return;
       }
 
-      const item = { ...editingItem.value, name: editingItem.value.name.trim() };
+      const item = { ...editingItem.value, name: trimmedName };
       await persistSettings({
-        ...currentSettings,
         tuitionPlans: editingItem.isNew
           ? [...tuitionPlans, item]
           : tuitionPlans.map((plan) => plan.id === item.id ? item : plan),
-      }, "editor-save");
+        proficiencyLevels,
+        learningReasons,
+      }, "editor-save", "editor");
       return;
     }
 
     if (editingItem.type === "schedule") {
-      const { days, startTime, endTime } = editingItem.value;
-      if (days === 0) {
+      const { dayIds, startTime, endTime } = editingItem.value;
+      if (trimmedName.length > 150) {
+        dispatch({ type: "editor-error", error: "Schedule names must be 150 characters or fewer." });
+        return;
+      }
+      if (dayIds.length === 0) {
         dispatch({ type: "editor-error", error: "Select at least one class day." });
         return;
       }
@@ -603,235 +664,227 @@ export function EnrollmentSettingsForm({
         dispatch({ type: "editor-error", error: "End time must be after start time." });
         return;
       }
-      const item = { ...editingItem.value, name: editingItem.value.name.trim() };
-      await persistSettings({
-        ...currentSettings,
-        schedules: editingItem.isNew
-          ? [...schedules, item]
-          : schedules.map((schedule) => schedule.id === item.id ? item : schedule),
-      }, "editor-save");
+
+      await runMutation<{ error?: string; schedules?: Schedule[] }>({
+        url: "/api/admin/settings/enrollment/schedule",
+        method: editingItem.isNew ? "POST" : "PATCH",
+        payload: editingItem.isNew
+          ? { name: trimmedName, dayIds, startTime, endTime }
+          : { action: "update", scheduleId: editingItem.value.id, name: trimmedName, dayIds, startTime, endTime },
+        actionKey: "editor-save",
+        toastId: "enrollment-schedule-save",
+        fallbackError: "Unable to save the class schedule.",
+        networkError: "Unable to save the class schedule. Please try again.",
+        successMessage: editingItem.isNew ? "Class schedule added." : "Class schedule updated.",
+        errorTarget: "editor",
+        awaitSortQueue: true,
+        validateResponse: (result) => Boolean(result?.schedules),
+        onSuccess: (result) => ({ schedules: result.schedules }),
+      });
       return;
     }
 
     const options = editingItem.type === "proficiency" ? proficiencyLevels : learningReasons;
-    const name = editingItem.value.name.trim().toLocaleLowerCase();
-    if (options.some((option) => option.id !== editingItem.value.id && option.name.trim().toLocaleLowerCase() === name)) {
+    if (options.some((option) => option.id !== editingItem.value.id && option.name.trim().toLocaleLowerCase() === trimmedName.toLocaleLowerCase())) {
       dispatch({ type: "editor-error", error: "An option with this name already exists." });
       return;
     }
 
-    const item = { ...editingItem.value, name: editingItem.value.name.trim() };
+    const item = { ...editingItem.value, name: trimmedName };
     const updatedOptions = editingItem.isNew
       ? [...options, item]
       : options.map((option) => option.id === item.id ? item : option);
     await persistSettings(editingItem.type === "proficiency"
-      ? { ...currentSettings, proficiencyLevels: updatedOptions }
-      : { ...currentSettings, learningReasons: updatedOptions }, "editor-save");
+      ? { tuitionPlans, proficiencyLevels: updatedOptions, learningReasons }
+      : { tuitionPlans, proficiencyLevels, learningReasons: updatedOptions }, "editor-save", "editor");
   };
 
   return (
     <>
-    <div className="mt-6 w-full space-y-5 font-body">
-      <fieldset
-        disabled={saving}
-        aria-busy={saving}
-        className="m-0 min-w-0 border-0 p-0 [&_button:disabled]:opacity-100"
-      >
-      <div className="grid gap-5 lg:grid-cols-3">
-        <nav aria-label="Enrollment settings categories" className="space-y-2 lg:col-span-1">
-          {settingsSectionOrder.map((section) => {
-            const info = settingsSections[section];
-            const isSelected = selectedSection === section;
-
-            return (
-              <button
-                key={section}
-                type="button"
-                aria-pressed={isSelected}
-                aria-controls="enrollment-settings-panel"
-                className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
-                  isSelected
-                    ? "border-red-200 bg-red-50 text-red-900 shadow-sm"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-red-200 hover:bg-slate-50"
-                }`}
-                onClick={() => dispatch({ type: "select-section", section })}
-              >
-                <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
-                  isSelected ? "bg-white text-red-800" : "bg-slate-50 text-slate-500"
-                }`}>
-                  {info.icon}
-                </span>
-                <span className="font-heading text-sm font-semibold">{info.title}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <section
-          id="enrollment-settings-panel"
-          aria-labelledby="enrollment-settings-panel-heading"
-          className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-2"
+      <div className="mt-6 w-full space-y-5 font-body">
+        <fieldset
+          disabled={saving}
+          aria-busy={saving}
+          className="m-0 min-w-0 border-0 p-0 [&_button:disabled]:opacity-100"
         >
-          <header className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
-                {selectedSectionInfo.icon}
-              </span>
-              <div className="min-w-0">
-                <h2 id="enrollment-settings-panel-heading" className="font-heading text-sm font-bold leading-5 text-blue-950">
-                  {selectedSectionInfo.title}
-                </h2>
-                <p className="mt-0.5 text-xs leading-4 text-slate-500">{selectedSectionInfo.description}</p>
-              </div>
-            </div>
-            <Button
-              type="button"
-              disabled={saving || (selectedSection !== "batch" && selectedItemCount >= selectedItemLimit)}
-              title={selectedSection !== "batch" && selectedItemCount >= selectedItemLimit
-                ? `Maximum of ${selectedItemLimit} items`
-                : selectedAddLabel}
-              className="h-9 shrink-0 gap-2 rounded-lg bg-red-800 px-3 text-white shadow-sm hover:bg-red-900"
-              onClick={addSelectedSetting}
+          <div className="grid gap-5 lg:grid-cols-3">
+            <nav aria-label="Enrollment settings categories" className="space-y-2 lg:col-span-1">
+              {settingsSectionOrder.map((section) => {
+                const info = settingsSections[section];
+                const isSelected = selectedSection === section;
+
+                return (
+                  <button
+                    key={section}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-controls="enrollment-settings-panel"
+                    className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+                      isSelected
+                        ? "border-red-200 bg-red-50 text-red-900 shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-red-200 hover:bg-slate-50"
+                    }`}
+                    onClick={() => selectSection(section)}
+                  >
+                    <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
+                      isSelected ? "bg-white text-red-800" : "bg-slate-50 text-slate-500"
+                    }`}>
+                      {info.icon}
+                    </span>
+                    <span className="font-heading text-sm font-semibold">{info.title}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <section
+              id="enrollment-settings-panel"
+              aria-labelledby="enrollment-settings-panel-heading"
+              className={`min-w-0 overflow-hidden ${ADMIN_CARD_CLASS} lg:col-span-2`}
             >
-              <Plus size={16} aria-hidden="true" />
-              {selectedAddLabel}
-            </Button>
-          </header>
+              <header className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-800">
+                    {selectedSectionInfo.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 id="enrollment-settings-panel-heading" className="font-heading text-base font-bold leading-5 text-blue-950">
+                      {selectedSectionInfo.title}
+                    </h2>
+                    <p className="mt-0.5 text-xs leading-4 text-slate-500">{selectedSectionInfo.description}</p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  disabled={saving || (selectedSection !== "batch" && selectedItemCount >= selectedItemLimit)}
+                  title={selectedSection !== "batch" && selectedItemCount >= selectedItemLimit
+                    ? `Maximum of ${selectedItemLimit} items`
+                    : selectedAddLabel}
+                  className={`h-9 shrink-0 gap-2 rounded-lg px-3 ${ADMIN_PRIMARY_BUTTON_CLASS}`}
+                  onClick={addSelectedSetting}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  {selectedAddLabel}
+                </Button>
+              </header>
 
-          <div className="max-h-[65vh] overflow-x-hidden overflow-y-auto overscroll-contain border-t border-slate-200">
-            {selectedSection === "tuition" && (
-              <TuitionPlansSettingsSection
-                plans={tuitionPlans}
-                saving={saving}
-                savingAction={savingAction}
-                onEdit={(plan) => dispatch({ type: "open-editor", item: { type: "plan", isNew: false, value: { ...plan } } })}
-                onToggle={togglePlan}
-                onDelete={requestDeletePlan}
-                onReorder={(sourceId, targetId) => reorderSettings("tuition", sourceId, targetId)}
-              />
-            )}
+              <div className="max-h-[65vh] overflow-x-hidden overflow-y-auto overscroll-contain border-t border-slate-200">
+                {selectedSection === "tuition" && (
+                  <TuitionPlansSettingsSection
+                    plans={tuitionPlans}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onEdit={(plan) => dispatch({ type: "open-editor", item: { type: "plan", isNew: false, value: { ...plan } } })}
+                    onToggle={(id) => void persistSettings({
+                      tuitionPlans: tuitionPlans.map((plan) => plan.id === id ? { ...plan, active: !plan.active } : plan),
+                      proficiencyLevels,
+                      learningReasons,
+                    }, `plan-toggle-${id}`)}
+                    onSetFeatured={(id) => void persistSettings({
+                      tuitionPlans: tuitionPlans.map((plan) => ({ ...plan, featured: plan.id === id })),
+                      proficiencyLevels,
+                      learningReasons,
+                    }, `plan-feature-${id}`)}
+                    onDelete={(id) => {
+                      const plan = tuitionPlans.find((item) => item.id === id);
+                      if (plan) openDeleteDialog({ type: "plan", id });
+                    }}
+                    onReorder={(sourceId, targetId) => reorderSettings("tuition", sourceId, targetId)}
+                  />
+                )}
 
-            {selectedSection === "schedules" && (
-              <SchedulesSettingsSection
-                schedules={schedules}
-                saving={saving}
-                savingAction={savingAction}
-                onEdit={(schedule) => dispatch({ type: "open-editor", item: { type: "schedule", isNew: false, value: { ...schedule } } })}
-                onToggle={toggleSchedule}
-                onDelete={requestDeleteSchedule}
-                onReorder={(sourceId, targetId) => reorderSettings("schedules", sourceId, targetId)}
-              />
-            )}
+                {selectedSection === "schedules" && (
+                  <SchedulesSettingsSection
+                    schedules={schedules}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onEdit={(schedule) => dispatch({ type: "open-editor", item: { type: "schedule", isNew: false, value: { ...schedule, dayIds: [...schedule.dayIds] } } })}
+                    onToggle={(id) => void toggleSchedule(id)}
+                    onDelete={(id) => {
+                      const schedule = schedules.find((item) => item.id === id);
+                      if (schedule) openDeleteDialog({ type: "schedule", id });
+                    }}
+                    onReorder={(sourceId, targetId) => reorderSettings("schedules", sourceId, targetId)}
+                  />
+                )}
 
-            {selectedSection === "proficiency" && (
-              <OptionSettingsList
-                category="proficiency"
-                options={proficiencyLevels}
-                saving={saving}
-                savingAction={savingAction}
-                onEdit={(option) => dispatch({ type: "open-editor", item: { type: "proficiency", isNew: false, value: { ...option } } })}
-                onToggle={(id) => toggleOption("proficiency", id)}
-                onDelete={(id) => requestDeleteOption("proficiency", id)}
-                onReorder={(sourceId, targetId) => reorderSettings("proficiency", sourceId, targetId)}
-              />
-            )}
+                {selectedSection === "proficiency" && (
+                  <OptionSettingsList
+                    category="proficiency"
+                    options={proficiencyLevels}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onEdit={(option) => dispatch({ type: "open-editor", item: { type: "proficiency", isNew: false, value: { ...option } } })}
+                    onToggle={(id) => toggleOption("proficiency", id)}
+                    onDelete={(id) => {
+                      const option = proficiencyLevels.find((item) => item.id === id);
+                      if (option) openDeleteDialog({ type: "proficiency", id });
+                    }}
+                    onReorder={(sourceId, targetId) => reorderSettings("proficiency", sourceId, targetId)}
+                  />
+                )}
 
-            {selectedSection === "learningReasons" && (
-              <OptionSettingsList
-                category="learningReason"
-                options={learningReasons}
-                saving={saving}
-                savingAction={savingAction}
-                onEdit={(option) => dispatch({ type: "open-editor", item: { type: "learningReason", isNew: false, value: { ...option } } })}
-                onToggle={(id) => toggleOption("learningReason", id)}
-                onDelete={(id) => requestDeleteOption("learningReason", id)}
-                onReorder={(sourceId, targetId) => reorderSettings("learningReasons", sourceId, targetId)}
-              />
-            )}
+                {selectedSection === "learningReasons" && (
+                  <OptionSettingsList
+                    category="learningReason"
+                    options={learningReasons}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onEdit={(option) => dispatch({ type: "open-editor", item: { type: "learningReason", isNew: false, value: { ...option } } })}
+                    onToggle={(id) => toggleOption("learningReason", id)}
+                    onDelete={(id) => {
+                      const option = learningReasons.find((item) => item.id === id);
+                      if (option) openDeleteDialog({ type: "learningReason", id });
+                    }}
+                    onReorder={(sourceId, targetId) => reorderSettings("learningReasons", sourceId, targetId)}
+                  />
+                )}
 
-            {selectedSection === "batch" && (
-              <EnrollmentBatchesSettingsSection
-                batches={batches}
-                saving={saving}
-                onActivate={(id) => void activateBatch(id)}
-                onEdit={(batch) => openBatchDialog("edit", batch)}
-                onDelete={(batch) => setDeleteTarget({ type: "batch", id: batch.id })}
-              />
-            )}
+                {selectedSection === "batch" && (
+                  <EnrollmentBatchesSettingsSection
+                    batches={batches}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onActivate={(id) => void activateBatch(id)}
+                    onEdit={(batch) => openBatchDialog("edit", batch)}
+                    onDelete={(batch) => openDeleteDialog({ type: "batch", id: batch.id })}
+                  />
+                )}
+              </div>
+            </section>
           </div>
-        </section>
+        </fieldset>
       </div>
-      </fieldset>
-    </div>
-    <EnrollmentSettingsEditorDialog
-      editingItem={editingItem}
-      saving={saving}
-      editingError={editingError}
-      dispatch={dispatch}
-      onSave={saveEditingItem}
-    />
-    <EnrollmentSettingsDeleteDialog
-      target={deleteTarget}
-      busy={saving}
-      onCancel={() => setDeleteTarget(null)}
-      onConfirm={() => void confirmDelete()}
-    />
-    <Dialog
-      open={batchDialogOpen}
-      onOpenChange={(open) => {
-        if (!open && saving) return;
-        setBatchDialogOpen(open);
-      }}
-    >
-      <DialogContent className="w-full border border-slate-200 bg-white p-0 font-body sm:max-w-lg">
-        <div className="border-b border-slate-200 px-6 pb-5 pr-12 pt-6 sm:px-7 sm:pr-14">
-          <DialogHeader>
-            <DialogTitle className="font-heading text-lg font-bold text-blue-950">
-              {batchDialogMode === "edit" ? "Edit enrollment batch" : "Add enrollment batch"}
-            </DialogTitle>
-            <DialogDescription className="text-sm leading-relaxed text-slate-600">
-              {batchDialogMode === "edit"
-                ? "Change this batch name. Existing requests stay linked to this batch."
-                : "The new batch stays inactive if another batch is active. You can activate it from the batch list."}
-            </DialogDescription>
-          </DialogHeader>
-        </div>
-        <div className="px-6 py-6 sm:px-7">
-          <label className="block space-y-2 text-sm font-semibold text-slate-700">
-            Batch name
-            <Input
-              autoFocus
-              maxLength={100}
-              disabled={saving}
-              value={newBatchName}
-              onChange={(event) => setNewBatchName(event.target.value)}
-              placeholder="Enter a batch name"
-              className="h-10 border-slate-300 bg-slate-50/50 text-sm focus:border-red-700 focus:ring-red-100"
-            />
-          </label>
-        </div>
-        <DialogFooter className="mx-0 mb-0 mt-0 rounded-b-xl border-t border-slate-200 bg-slate-50 px-6 py-4 sm:px-7">
-          <Button
-            type="button"
-            disabled={saving}
-            variant="outline"
-            className="border-red-800 text-red-800 hover:bg-red-50 hover:text-red-900 disabled:opacity-100"
-            onClick={() => setBatchDialogOpen(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={saving}
-            className="bg-red-800 text-white hover:bg-red-900 disabled:opacity-100"
-            onClick={() => void saveBatch()}
-          >
-            {saving && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
-            {saving ? batchDialogMode === "edit" ? "Saving..." : "Adding..." : batchDialogMode === "edit" ? "Save changes" : "Add batch"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <EnrollmentSettingsEditorDialog
+        editingItem={editingItem}
+        saving={saving}
+        editingError={editingError}
+        dispatch={dispatch}
+        onSave={() => void saveEditingItem()}
+      />
+      <EnrollmentSettingsDeleteDialog
+        target={deleteTarget}
+        busy={saving}
+        error={deleteError}
+        onCancel={closeDeleteDialog}
+        onConfirm={() => void confirmDelete()}
+      />
+      <BatchSettingsDialog
+        open={batchDialogOpen}
+        mode={batchDialogMode}
+        name={newBatchName}
+        error={batchDialogError}
+        saving={saving}
+        onNameChange={(name) => {
+          setNewBatchName(name);
+          setBatchDialogError("");
+        }}
+        onClose={() => {
+          setBatchDialogError("");
+          setBatchDialogOpen(false);
+        }}
+        onSave={() => void saveBatch()}
+      />
     </>
   );
 }

@@ -49,6 +49,8 @@ const enrollmentDetailsSchema = z.object({
   fullName: z.string().trim().min(1, "Full Name"),
   email: z.string().trim().min(1, "Email Address").email("A valid Email Address"),
   mobile: z.string().trim().min(1, "Mobile Number"),
+  hasDifferentViberWhatsapp: z.boolean(),
+  viberWhatsapp: z.string().trim(),
   country: z.string().trim().min(1, "Country"),
   province: z.string().trim().min(1, "State / Province / Region"),
   cityMunicipality: z.string().trim().min(1, "City / Municipality"),
@@ -56,7 +58,7 @@ const enrollmentDetailsSchema = z.object({
   currentStatus: z.string().pipe(z.enum(["student", "working", "others"], { message: "Current Situation" })),
   otherStatusDetails: z.string().trim(),
   occupation: z.string().trim(),
-  school: z.string().trim(),
+  course: z.string().trim(),
   proficiency: z.string().trim().min(1, "Current Spanish Level"),
   learningGoal: z.string().trim().min(1, "Reason for Learning Spanish"),
   studiedSpanish: z.string().pipe(z.enum(["yes", "no"], { message: "Previous Spanish Study" })),
@@ -70,8 +72,15 @@ const enrollmentDetailsSchema = z.object({
 });
 
 function refineEnrollmentDetails(values: z.infer<typeof enrollmentDetailsSchema>, context: z.RefinementCtx) {
-  if (values.currentStatus === "student" && !values.school.trim()) {
-    context.addIssue({ code: "custom", path: ["school"], message: "School" });
+  if (
+    values.contactMethod === "Viber / WhatsApp"
+    && values.hasDifferentViberWhatsapp
+    && !values.viberWhatsapp.trim()
+  ) {
+    context.addIssue({ code: "custom", path: ["viberWhatsapp"], message: "Viber / WhatsApp Number" });
+  }
+  if (values.currentStatus === "student" && !values.course.trim()) {
+    context.addIssue({ code: "custom", path: ["course"], message: "Course" });
   }
   if (values.currentStatus === "working" && !values.occupation.trim()) {
     context.addIssue({ code: "custom", path: ["occupation"], message: "Occupation" });
@@ -104,6 +113,8 @@ export const initialEnrollmentValues: EnrollmentFormValues = {
   fullName: "",
   email: "",
   mobile: "",
+  hasDifferentViberWhatsapp: false,
+  viberWhatsapp: "",
   country: "",
   province: "",
   cityMunicipality: "",
@@ -111,7 +122,7 @@ export const initialEnrollmentValues: EnrollmentFormValues = {
   currentStatus: "",
   otherStatusDetails: "",
   occupation: "",
-  school: "",
+  course: "",
   proficiency: "",
   learningGoal: "",
   studiedSpanish: "",

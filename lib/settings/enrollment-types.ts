@@ -1,0 +1,34 @@
+export type EnrollmentOptionSetting = {
+  id: number;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+};
+
+export type EnrollmentTuitionPlanSetting = {
+  id: number;
+  name: string;
+  rate: number;
+  numberOfPayments: number;
+  featured: boolean;
+  active: boolean;
+  sortOrder: number;
+};
+
+export type EnrollmentScheduleSetting = {
+  id: number;
+  name: string;
+  dayIds: number[];
+  startTime: string;
+  endTime: string;
+  active: boolean;
+  sortOrder: number;
+};
+
+export type EnrollmentBatchSummary = {
+  id: number;
+  name: string;
+  active: boolean;
+};
+
+export type EnrollmentBatchSetting = Pick<EnrollmentBatchSummary, "id" | "name">;

@@ -10,14 +10,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  getLocationCities,
+  getLocationCountries,
+  getLocationProvinces,
+} from "@/lib/enrollment-request/locations";
+import {
   enrollmentSchema,
   initialEnrollmentValues,
   type EnrollmentFormValues,
   type EnrollmentSubmission,
-  type LocationCountry,
 } from "@/lib/enrollment-request/schema";
+import { isRecord, readJsonResponse } from "@/lib/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, Check, Send } from "lucide-react";
+import { ArrowLeft, Check, LoaderCircle, Send } from "lucide-react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { useEffect, useState } from "react";
@@ -29,113 +34,10 @@ import { StudentDetailsSection } from "./enrollment-request/StudentDetailsSectio
 import type {
   EnrollmentOptionSetting,
   EnrollmentSettingsState,
-  LocationDivision,
-  LocationSettlement,
   LocationState,
   ScheduleSetting,
   TuitionPlanSetting,
 } from "./enrollment-request/types";
-
-const provinceListRequests = new Map<string, Promise<LocationDivision[]>>();
-const cityListRequests = new Map<string, Promise<LocationSettlement[]>>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isLocationCountry(value: unknown): value is LocationCountry {
-  return isRecord(value)
-    && typeof value.countryCode === "string"
-    && typeof value.countryName === "string";
-}
-
-function getLocationProvinces(countryCode: string) {
-  const cachedRequest = provinceListRequests.get(countryCode);
-  if (cachedRequest) {
-    return cachedRequest;
-  }
-
-  const request = (async () => {
-    const searchParams = new URLSearchParams({ type: "provinces", country: countryCode });
-    const response = await fetch(`/api/locations?${searchParams.toString()}`);
-    const payload: unknown = await response.json();
-
-    if (!response.ok) {
-      const message = isRecord(payload) && typeof payload.error === "string"
-        ? payload.error
-        : "The location list could not be loaded.";
-      throw new Error(message);
-    }
-
-    const list: unknown = isRecord(payload) ? payload.provinces : undefined;
-    if (!Array.isArray(list)) {
-      throw new Error("The province list returned an unexpected response.");
-    }
-
-    return list.map((item: unknown) => {
-      if (
-        !isRecord(item)
-        || typeof item.id !== "string"
-        || typeof item.name !== "string"
-      ) {
-        throw new Error("The province list returned an invalid item.");
-      }
-      return { id: item.id, name: item.name };
-    });
-  })().catch((error: unknown) => {
-    provinceListRequests.delete(countryCode);
-    throw error;
-  });
-
-  provinceListRequests.set(countryCode, request);
-  return request;
-}
-
-function getLocationCities(countryCode: string, provinceId: string) {
-  const cacheKey = `${countryCode}\u0000${provinceId}`;
-  const cachedRequest = cityListRequests.get(cacheKey);
-  if (cachedRequest) {
-    return cachedRequest;
-  }
-
-  const request = (async () => {
-    const searchParams = new URLSearchParams({
-      type: "cities",
-      country: countryCode,
-      province: provinceId,
-    });
-    const response = await fetch(`/api/locations?${searchParams.toString()}`);
-    const payload: unknown = await response.json();
-    if (!response.ok) {
-      const message = isRecord(payload) && typeof payload.error === "string"
-        ? payload.error
-        : "The city list could not be loaded.";
-      throw new Error(message);
-    }
-
-    const list: unknown = isRecord(payload) ? payload.cities : undefined;
-    if (!Array.isArray(list)) {
-      throw new Error("The city list returned an unexpected response.");
-    }
-
-    return list.map((item: unknown) => {
-      if (
-        !isRecord(item)
-        || typeof item.id !== "string"
-        || typeof item.name !== "string"
-      ) {
-        throw new Error("The city list returned an invalid item.");
-      }
-      return { id: item.id, name: item.name };
-    });
-  })().catch((error: unknown) => {
-    cityListRequests.delete(cacheKey);
-    throw error;
-  });
-
-  cityListRequests.set(cacheKey, request);
-  return request;
-}
 
 type SubmissionState = {
   error: string;
@@ -231,23 +133,7 @@ export const EnrollmentRegistrationForm = () => {
 
     const loadLocations = async () => {
       try {
-        const response = await fetch("/api/locations");
-        const payload: unknown = await response.json();
-        if (!response.ok) {
-          const message = isRecord(payload) && typeof payload.error === "string"
-            ? payload.error
-            : "The country list could not be loaded.";
-          throw new Error(message);
-        }
-        const countryItems = isRecord(payload) ? payload.countries : undefined;
-        if (!Array.isArray(countryItems)) {
-          throw new Error("The country list returned an unexpected response.");
-        }
-        const countries = countryItems.filter(isLocationCountry);
-        if (countries.length !== countryItems.length) {
-          throw new Error("The country list returned an unexpected response.");
-        }
-
+        const countries = await getLocationCountries();
         if (active) {
           setLocation((current) => ({
             ...current,
@@ -272,13 +158,16 @@ export const EnrollmentRegistrationForm = () => {
         if (!response.ok) {
           throw new Error("Enrollment options could not be loaded. Please try again later.");
         }
-        const payload = await response.json() as {
+        const payload = await readJsonResponse<{
           tuitionPlans?: TuitionPlanSetting[];
           schedules?: ScheduleSetting[];
           proficiencyLevels?: EnrollmentOptionSetting[];
           learningReasons?: EnrollmentOptionSetting[];
           currentBatch?: { id: number; name: string } | null;
-        };
+        }>(response);
+        if (!payload) {
+          throw new Error("Enrollment options could not be loaded. Please try again later.");
+        }
         const loadedSettings = {
           tuitionPlans: payload.tuitionPlans ?? [],
           scheduleSettings: payload.schedules ?? [],
@@ -317,7 +206,7 @@ export const EnrollmentRegistrationForm = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setValue]);
 
   useEffect(() => {
     if (locationMode !== "remote" || !selectedCountryCode) {
@@ -427,7 +316,7 @@ export const EnrollmentRegistrationForm = () => {
   }, [locationMode, selectedCountryCode, provincesLoadedFor, selectedProvinceId, setValue]);
 
   const applicableStudyFields = values.currentStatus === "student"
-    ? [values.school]
+    ? [values.course]
     : values.currentStatus === "working"
       ? [values.occupation]
       : values.currentStatus === "others"
@@ -595,8 +484,34 @@ export const EnrollmentRegistrationForm = () => {
           </section>
         </aside>
 
-        <section className="min-w-0 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6 lg:p-8">
-          <form className="space-y-6" onSubmit={handleSubmit(onSubmit)} noValidate aria-busy={isSubmitting}>
+        <section className="relative min-w-0 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-6 lg:p-8">
+          {isSubmitting && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-white/80 p-6 backdrop-blur-[1px]"
+            >
+              <div className="flex max-w-xs flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-5 text-center shadow-lg">
+                <span className="flex size-11 items-center justify-center rounded-full bg-red-50 text-red-800">
+                  <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
+                </span>
+                <div className="space-y-1">
+                  <p className="font-heading text-sm font-bold text-blue-950">
+                    Submitting your enrollment request
+                  </p>
+                  <p className="font-body text-xs text-slate-500">
+                    Please wait a moment while we save your application.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+          <form
+            className={`space-y-6 ${isSubmitting ? "pointer-events-none select-none opacity-60" : ""}`}
+            onSubmit={handleSubmit(onSubmit)}
+            noValidate
+            aria-busy={isSubmitting}
+          >
             {settingsLoading && (
               <p role="status" className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">
                 Loading enrollment options...
@@ -643,11 +558,6 @@ export const EnrollmentRegistrationForm = () => {
                     Please complete: {submitErrors.join(", ")}.
                   </p>
                 )}
-                {isSubmitting && (
-                  <p role="status" className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">
-                    Submitting your enrollment request...
-                  </p>
-                )}
                 {submissionError && (
                   <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
                     {submissionError}
@@ -659,7 +569,9 @@ export const EnrollmentRegistrationForm = () => {
                 disabled={!enrollmentIsValid || settingsLoading || Boolean(settingsError) || isSubmitting || submissionSucceeded}
                 className="h-10 shrink-0 gap-2 bg-red-800 px-5 text-xs font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
               >
-                <Send size={14} aria-hidden="true" />
+                {isSubmitting
+                  ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                  : <Send size={14} aria-hidden="true" />}
                 {isSubmitting ? "Submitting..." : submissionSucceeded ? "Request Submitted" : "Submit Enrollment Request"}
               </Button>
             </div>

@@ -1,17 +1,27 @@
-// One bit per weekday lets all selected days fit in the integer database column.
+// Weekday IDs follow 0-6 starting on Sunday (0 = Sunday .. 6 = Saturday).
 export const enrollmentWeekdays = [
-  { label: "Monday", value: 1 },
-  { label: "Tuesday", value: 2 },
-  { label: "Wednesday", value: 4 },
-  { label: "Thursday", value: 8 },
-  { label: "Friday", value: 16 },
-  { label: "Saturday", value: 32 },
-  { label: "Sunday", value: 64 },
+  { id: 0, label: "Sunday" },
+  { id: 1, label: "Monday" },
+  { id: 2, label: "Tuesday" },
+  { id: 3, label: "Wednesday" },
+  { id: 4, label: "Thursday" },
+  { id: 5, label: "Friday" },
+  { id: 6, label: "Saturday" },
 ] as const;
 
-export function formatEnrollmentWeekdays(days: number) {
+export function normalizeEnrollmentDayIds(dayIds: number[]) {
+  const uniqueValid = new Set(
+    dayIds.filter((dayId) => Number.isInteger(dayId) && dayId >= 0 && dayId <= 6),
+  );
   return enrollmentWeekdays
-    .filter((day) => (days & day.value) !== 0)
+    .filter((day) => uniqueValid.has(day.id))
+    .map((day) => day.id);
+}
+
+export function formatEnrollmentWeekdays(dayIds: number[]) {
+  const selected = new Set(dayIds);
+  return enrollmentWeekdays
+    .filter((day) => selected.has(day.id))
     .map((day) => day.label)
     .join(", ");
 }
@@ -25,4 +35,13 @@ export function formatEnrollmentTimeRange(startTime: string, endTime: string) {
   };
 
   return `${formatTime(startTime)}–${formatTime(endTime)}`;
+}
+
+export function formatEnrollmentScheduleLabel(schedule: {
+  name: string;
+  dayIds: number[];
+  startTime: string;
+  endTime: string;
+}) {
+  return `${schedule.name} — ${formatEnrollmentWeekdays(schedule.dayIds)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`;
 }

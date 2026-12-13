@@ -1,3 +1,5 @@
+import { isRecord } from "@/lib/utils";
+
 const PLACE_DB_API_BASE_URL = "https://api.placedb.org/v1";
 const LOCATION_CACHE_HEADERS = { "Cache-Control": "public, max-age=86400" };
 
@@ -6,19 +8,10 @@ type LocationCountry = {
   countryName: string;
 };
 
-type LocationDivision = {
+type LocationItem = {
   id: string;
   name: string;
 };
-
-type LocationSettlement = {
-  id: string;
-  name: string;
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 async function fetchPlaceDb(url: string, description: string): Promise<unknown> {
   const response = await fetch(url, { next: { revalidate: 86400 } });
@@ -27,6 +20,24 @@ async function fetchPlaceDb(url: string, description: string): Promise<unknown> 
   }
 
   return response.json();
+}
+
+function mapPlaceDbNamedItems(items: unknown[], itemLabel: string): LocationItem[] {
+  const mapped = items.map((item: unknown): LocationItem => {
+    if (
+      !isRecord(item)
+      || typeof item.id !== "number"
+      || !Number.isSafeInteger(item.id)
+      || typeof item.name !== "string"
+    ) {
+      throw new Error(`PlaceDB returned an invalid ${itemLabel}.`);
+    }
+
+    return { id: String(item.id), name: item.name };
+  });
+
+  mapped.sort((a, b) => a.name.localeCompare(b.name));
+  return mapped;
 }
 
 async function fetchCountries(): Promise<LocationCountry[]> {
@@ -54,7 +65,7 @@ async function fetchCountries(): Promise<LocationCountry[]> {
   return countries;
 }
 
-async function fetchDivisions(countryCode: string): Promise<LocationDivision[]> {
+async function fetchDivisions(countryCode: string): Promise<LocationItem[]> {
   const payload = await fetchPlaceDb(
     `${PLACE_DB_API_BASE_URL}/regions/${countryCode}.json`,
     "administrative divisions",
@@ -67,27 +78,13 @@ async function fetchDivisions(countryCode: string): Promise<LocationDivision[]> 
     throw new Error("PlaceDB returned an unexpected administrative division list.");
   }
 
-  const divisions = payload.regions.map((division: unknown): LocationDivision => {
-    if (
-      !isRecord(division)
-      || typeof division.id !== "number"
-      || !Number.isSafeInteger(division.id)
-      || typeof division.name !== "string"
-    ) {
-      throw new Error("PlaceDB returned an invalid administrative division.");
-    }
-
-    return { id: String(division.id), name: division.name };
-  });
-
-  divisions.sort((a, b) => a.name.localeCompare(b.name));
-  return divisions;
+  return mapPlaceDbNamedItems(payload.regions, "administrative division");
 }
 
 async function fetchSettlements(
   countryCode: string,
   divisionId: string,
-): Promise<LocationSettlement[]> {
+): Promise<LocationItem[]> {
   const payload = await fetchPlaceDb(
     `${PLACE_DB_API_BASE_URL}/cities/${countryCode}/${divisionId}.json`,
     "settlements",
@@ -101,21 +98,7 @@ async function fetchSettlements(
     throw new Error("PlaceDB returned an unexpected settlement list.");
   }
 
-  const settlements = payload.settlements.map((settlement: unknown): LocationSettlement => {
-    if (
-      !isRecord(settlement)
-      || typeof settlement.id !== "number"
-      || !Number.isSafeInteger(settlement.id)
-      || typeof settlement.name !== "string"
-    ) {
-      throw new Error("PlaceDB returned an invalid settlement.");
-    }
-
-    return { id: String(settlement.id), name: settlement.name };
-  });
-
-  settlements.sort((a, b) => a.name.localeCompare(b.name));
-  return settlements;
+  return mapPlaceDbNamedItems(payload.settlements, "settlement");
 }
 
 export async function GET(request: Request) {
