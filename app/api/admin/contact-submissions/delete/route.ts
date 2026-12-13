@@ -1,7 +1,7 @@
-import { auth } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { contactSubmissions } from "@/lib/db/schema";
 
@@ -10,23 +10,8 @@ const deleteSubmissionSchema = z.object({
 });
 
 export async function DELETE(request: Request) {
-  const { has } = await auth();
-
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = deleteSubmissionSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid contact submission ID." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, deleteSubmissionSchema, "Invalid contact submission ID.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const db = await getDb();

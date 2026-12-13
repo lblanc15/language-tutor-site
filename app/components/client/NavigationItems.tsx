@@ -3,13 +3,14 @@
 import { useActiveSection } from "@/app/hooks/useActiveSection";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
+import { SITE_SECTION_IDS } from "./nav-items";
 
-export const NavigationItems = () => { 
-  const ITEMS = ["Home", "Courses", "Founders", "Faq", "Contact"];
-  const HEADER_OFFSET = 100;
-  const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
+const HEADER_OFFSET = 100;
+
+export const NavigationItems = () => {
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const hasAnimated = useRef(false);
-  const { active, scrollToSection } = useActiveSection(ITEMS, { offset: HEADER_OFFSET });
+  const { active, scrollToSection } = useActiveSection(SITE_SECTION_IDS, { offset: HEADER_OFFSET });
 
   useEffect(() => {
     itemRefs.current.forEach((el, i) => {
@@ -26,18 +27,21 @@ export const NavigationItems = () => {
 
   return (
     <ul className="flex gap-8 font-body">
-      {ITEMS.map((label, i) => (
-        <li
-          key={label}
-          ref={(el: HTMLLIElement | null) => void (itemRefs.current[i] = el)}
-          onClick={() => scrollToSection(i)}
-          className={`cursor-pointer text-xs select-none ${active === i ? "font-bold" : ""}`}
-          role="button"
-          aria-current={active === i ? "page" : undefined}
-        >
-          {label}
+      {SITE_SECTION_IDS.map((label, i) => (
+        <li key={label}>
+          <button
+            type="button"
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
+            onClick={() => scrollToSection(i)}
+            className={`cursor-pointer text-xs select-none ${active === i ? "font-bold" : ""}`}
+            aria-current={active === i ? "page" : undefined}
+          >
+            {label}
+          </button>
         </li>
       ))}
     </ul>
-  )
+  );
 };

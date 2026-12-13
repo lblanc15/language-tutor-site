@@ -3,15 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 
+const BILINGUAL_PAIRS = [
+  {
+    en: "Learn it today,",
+    es: "Aprende hoy,",
+    accentEn: "Use it right away.",
+    accentEs: "Úsalo de inmediato.",
+  },
+] as const;
+
 export const DynamicHeader = () => {
-  const bilingualPairs = [
-    {
-      en: "Learn it today,",
-      es: "Aprende hoy,",
-      accentEn: "Use it right away.",
-      accentEs: "Úsalo de inmediato.",
-    }
-  ];
   const [isSpanish, setIsSpanish] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const lineOneRef = useRef<HTMLSpanElement | null>(null);
@@ -20,7 +21,7 @@ export const DynamicHeader = () => {
   useEffect(() => {
     const cycle = setInterval(() => {
       setIsSpanish((prev) => !prev);
-      setActiveIndex((prev) => (prev + 1) % bilingualPairs.length);
+      setActiveIndex((prev) => (prev + 1) % BILINGUAL_PAIRS.length);
     }, 7000);
 
     return () => clearInterval(cycle);
@@ -41,7 +42,7 @@ export const DynamicHeader = () => {
     );
   }, [activeIndex, isSpanish]);
 
-  const current = bilingualPairs[activeIndex];
+  const current = BILINGUAL_PAIRS[activeIndex];
   const lineOne = isSpanish ? current.es : current.en;
   const lineTwo = isSpanish ? current.accentEs : current.accentEn;
 

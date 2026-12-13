@@ -3,29 +3,20 @@ import { render } from "@react-email/render";
 import { ContactAdminEmail, ContactConfirmationEmail } from "@/app/email-templates/plunk";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
+import { parseJsonBody } from "@/lib/api/admin";
+import { contactFormSchema } from "@/lib/contact/schema";
 import { getDb } from "@/lib/db";
 import { contactInquiryTopics, contactSubmissions } from "@/lib/db/schema";
-import { sendPlunkEmail } from "@/lib/email/send-plunk-email";
-import { getConfiguredAdminEmail } from "@/lib/settings/admin-email";
-
-const contactSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.email("Please enter a valid email address"),
-  inquiryTopic: z.string().trim().min(1, "Please select an inquiry topic").max(80),
-  message: z.string().min(10, "Message must be at least 10 characters"),
-});
+import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
 
 export async function POST(request: Request) {
   try {
-    const parsed = contactSchema.safeParse(await request.json());
-
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Please check the submitted contact details." },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonBody(
+      request,
+      contactFormSchema,
+      "Please check the submitted contact details.",
+    );
+    if (!parsed.success) return parsed.response;
 
     const { name, email, inquiryTopic, message } = parsed.data;
 
@@ -40,7 +31,7 @@ export async function POST(request: Request) {
       if (!activeTopic) {
         return NextResponse.json(
           { error: "Please select a valid inquiry topic." },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -53,7 +44,7 @@ export async function POST(request: Request) {
     } catch {
       return NextResponse.json(
         { error: "We could not save your message. Please try again." },
-        { status: 503 }
+        { status: 503 },
       );
     }
 
@@ -67,22 +58,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    const rawApiKey = env.PLUNK_API_KEY || process.env.PLUNK_API_KEY;
-
-    const apiKey = rawApiKey?.trim().replace(/^["']|["']$/g, "");
-    const adminEmail = await getConfiguredAdminEmail();
-
-    if (!apiKey || !adminEmail) {
+    const emailConfig = await getPlunkEmailConfig();
+    if (!emailConfig.ok) {
       return NextResponse.json(
         { error: "Your message was saved, but notification is temporarily unavailable." },
-        { status: 503 }
-      );
-    }
-
-    if (!z.email().safeParse(adminEmail).success) {
-      return NextResponse.json(
-        { error: "Your message was saved, but notification is temporarily unavailable." },
-        { status: 503 }
+        { status: 503 },
       );
     }
 
@@ -93,24 +73,24 @@ export async function POST(request: Request) {
     ]);
 
     const [adminEmailSent, confirmationEmailSent] = await Promise.all([
-      sendPlunkEmail(apiKey, {
-        to: adminEmail,
+      sendPlunkEmail(emailConfig.apiKey, {
+        to: emailConfig.adminEmail,
         subject: `[New Contact Inquiry] ${name}`,
         body: adminEmailHtml,
         reply: email,
       }),
-      sendPlunkEmail(apiKey, {
+      sendPlunkEmail(emailConfig.apiKey, {
         to: email,
         subject: "We received your inquiry | Academia de Espanol Rico",
         body: confirmationEmailHtml,
-        reply: adminEmail,
+        reply: emailConfig.adminEmail,
       }),
     ]);
 
     if (!adminEmailSent || !confirmationEmailSent) {
       return NextResponse.json(
         { error: "Your message was saved, but notification is temporarily unavailable." },
-        { status: 502 }
+        { status: 502 },
       );
     }
 
@@ -118,7 +98,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json(
       { error: "Internal Server Error" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

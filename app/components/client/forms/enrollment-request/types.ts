@@ -5,6 +5,12 @@ import type {
   EnrollmentSubmission,
   LocationCountry,
 } from "@/lib/enrollment-request/schema";
+import type {
+  EnrollmentBatchSetting,
+  EnrollmentOptionSetting,
+  EnrollmentScheduleSetting,
+  EnrollmentTuitionPlanSetting,
+} from "@/lib/settings/enrollment-types";
 
 export type LocationDivision = {
   id: string;
@@ -16,36 +22,9 @@ export type LocationSettlement = {
   name: string;
 };
 
-export type TuitionPlanSetting = {
-  id: number;
-  name: string;
-  rate: number;
-  numberOfPayments: number;
-  active: boolean;
-  sortOrder: number;
-};
-
-export type ScheduleSetting = {
-  id: number;
-  name: string;
-  days: number;
-  startTime: string;
-  endTime: string;
-  active: boolean;
-  sortOrder: number;
-};
-
-export type EnrollmentOptionSetting = {
-  id: number;
-  name: string;
-  active: boolean;
-  sortOrder: number;
-};
-
-export type EnrollmentBatchSetting = {
-  id: number;
-  name: string;
-};
+export type TuitionPlanSetting = EnrollmentTuitionPlanSetting;
+export type ScheduleSetting = EnrollmentScheduleSetting;
+export type { EnrollmentBatchSetting, EnrollmentOptionSetting };
 
 export type EnrollmentForm = UseFormReturn<
   EnrollmentFormValues,

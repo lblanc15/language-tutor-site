@@ -1,6 +1,6 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { adminEmailSettings } from "@/lib/db/schema";
 import { ADMIN_EMAIL_SETTINGS_ID } from "@/lib/settings/admin-email";
@@ -10,23 +10,8 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const { has } = await auth();
-
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = requestSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, requestSchema, "Enter a valid email address.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const now = new Date();
@@ -51,7 +36,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json(
       { error: "Unable to update the admin email right now." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

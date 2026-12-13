@@ -16,6 +16,90 @@ export function EnrollmentStatusBadge({ active }: { active: boolean }) {
   );
 }
 
+export function SettingsItemActions({
+  itemName,
+  active,
+  saving,
+  savingAction,
+  toggleActionKey,
+  deleteActionKey,
+  toggleDisabled = false,
+  toggleTitle,
+  toggleAriaLabel,
+  editTitle,
+  deleteDisabled = false,
+  deleteTitle,
+  showDelete = true,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  itemName: string;
+  active: boolean;
+  saving: boolean;
+  savingAction: string | null;
+  toggleActionKey: string;
+  deleteActionKey: string;
+  toggleDisabled?: boolean;
+  toggleTitle: string;
+  toggleAriaLabel?: string;
+  editTitle?: string;
+  deleteDisabled?: boolean;
+  deleteTitle: string;
+  showDelete?: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-0">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={saving || toggleDisabled}
+        aria-label={toggleAriaLabel ?? `${active ? "Deactivate" : "Activate"} ${itemName}`}
+        aria-pressed={active}
+        title={toggleTitle}
+        className={active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
+        onClick={onToggle}
+      >
+        {savingAction === toggleActionKey
+          ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+          : active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={saving}
+        aria-label={`Edit ${itemName}`}
+        title={editTitle}
+        className="text-blue-950 hover:bg-blue-50"
+        onClick={onEdit}
+      >
+        <Pencil aria-hidden="true" />
+      </Button>
+      {showDelete && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={saving || deleteDisabled}
+          aria-label={`Delete ${itemName}`}
+          title={deleteTitle}
+          className="text-slate-500 hover:bg-red-50 hover:text-red-800"
+          onClick={onDelete}
+        >
+          {savingAction === deleteActionKey
+            ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+            : <Trash2 aria-hidden="true" />}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function SortableSettingsList({
   items,
   onReorder,
@@ -127,8 +211,6 @@ export function OptionSettingsList({
       <ul className="divide-y divide-slate-100">
         {options.map((option) => {
           const isLastActiveOption = option.active && activeCount === 1;
-          const toggleActionKey = `option-${category}-toggle-${option.id}`;
-          const deleteActionKey = `option-${category}-delete-${option.id}`;
           return (
             <SortableSettingsItem
               key={option.id}
@@ -142,48 +224,21 @@ export function OptionSettingsList({
                 <p className="break-words font-semibold text-blue-950">{option.name}</p>
                 <div className="mt-1"><EnrollmentStatusBadge active={option.active} /></div>
               </div>
-              <div className="flex shrink-0 items-center gap-0">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={saving || isLastActiveOption}
-                  aria-label={`${option.active ? "Deactivate" : "Activate"} ${option.name}`}
-                  aria-pressed={option.active}
-                  title={isLastActiveOption ? "Keep at least one active option" : option.active ? "Active — click to deactivate" : "Inactive — click to activate"}
-                  className={option.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                  onClick={() => onToggle(option.id)}
-                >
-                  {savingAction === toggleActionKey
-                    ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                    : option.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={saving}
-                  aria-label={`Edit ${option.name}`}
-                  className="text-blue-950 hover:bg-blue-50"
-                  onClick={() => onEdit(option)}
-                >
-                  <Pencil aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={saving || isLastActiveOption}
-                  aria-label={`Delete ${option.name}`}
-                  title={isLastActiveOption ? "Keep at least one active option" : "Delete option"}
-                  className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                  onClick={() => onDelete(option.id)}
-                >
-                  {savingAction === deleteActionKey
-                    ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                    : <Trash2 aria-hidden="true" />}
-                </Button>
-              </div>
+              <SettingsItemActions
+                itemName={option.name}
+                active={option.active}
+                saving={saving}
+                savingAction={savingAction}
+                toggleActionKey={`option-${category}-toggle-${option.id}`}
+                deleteActionKey={`option-${category}-delete-${option.id}`}
+                toggleDisabled={isLastActiveOption}
+                toggleTitle={isLastActiveOption ? "Keep at least one active option" : option.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+                deleteDisabled={isLastActiveOption}
+                deleteTitle={isLastActiveOption ? "Keep at least one active option" : "Delete option"}
+                onToggle={() => onToggle(option.id)}
+                onEdit={() => onEdit(option)}
+                onDelete={() => onDelete(option.id)}
+              />
             </SortableSettingsItem>
           );
         })}

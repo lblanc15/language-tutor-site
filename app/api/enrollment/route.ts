@@ -1,29 +1,22 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { enrollmentRequests } from "@/lib/db/schema";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
+import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
 
 function nullableText(value: string) {
   return value.trim() || null;
 }
 
 export async function POST(request: Request) {
-  let body: unknown;
-
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = enrollmentSubmissionSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Please review the submitted enrollment details." },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody(
+    request,
+    enrollmentSubmissionSchema,
+    "Please review the submitted enrollment details.",
+  );
+  if (!parsed.success) return parsed.response;
 
   const values = parsed.data;
 
@@ -36,6 +29,10 @@ export async function POST(request: Request) {
     if (values.batchId !== settings.currentBatch.id) {
       return NextResponse.json({ error: "The active enrollment batch has changed. Please reload the form." }, { status: 409 });
     }
+    const validScheduleLabels = new Set(settings.schedules.map(formatEnrollmentScheduleLabel));
+    if (!validScheduleLabels.has(values.schedule)) {
+      return NextResponse.json({ error: "The selected class schedule is not available." }, { status: 400 });
+    }
     const selectedPlan = settings.tuitionPlans.find((plan) => plan.name === values.tuitionPlan);
     if (!selectedPlan) {
       return NextResponse.json({ error: "The selected tuition plan is not available." }, { status: 400 });
@@ -47,10 +44,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The selected learning reason is not available." }, { status: 400 });
     }
 
+    const uuid = crypto.randomUUID();
     await db.insert(enrollmentRequests).values({
+      uuid,
       fullName: values.fullName,
       email: values.email,
       mobile: values.mobile,
+      viberWhatsapp: values.contactMethod === "Viber / WhatsApp" && values.hasDifferentViberWhatsapp
+        ? nullableText(values.viberWhatsapp)
+        : null,
       country: values.country,
       province: values.province,
       cityMunicipality: values.cityMunicipality,
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
       currentStatus: values.currentStatus,
       otherStatusDetails: nullableText(values.otherStatusDetails),
       occupation: nullableText(values.occupation),
-      school: nullableText(values.school),
+      course: nullableText(values.course),
       proficiency: values.proficiency,
       learningGoal: values.learningGoal,
       studiedSpanish: values.studiedSpanish === "yes",
@@ -73,7 +75,7 @@ export async function POST(request: Request) {
       batchId: values.batchId,
     });
 
-    return NextResponse.json({ success: true }, { status: 201 });
+    return NextResponse.json({ success: true, uuid }, { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Unable to save your enrollment request right now." },

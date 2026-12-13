@@ -3,8 +3,7 @@
 import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { CalendarDays, ClockCheck, Goal, Keyboard, LucideCheck, LucideComputer } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { CalendarDays, ClockCheck, Goal, Keyboard, LucideCheck } from "lucide-react";
 
 gsap.registerPlugin(ScrollTrigger);
 

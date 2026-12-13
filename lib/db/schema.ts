@@ -64,10 +64,14 @@ export const enrollmentTuitionPlans = sqliteTable(
     name: text("name").notNull(),
     rate: integer("rate").notNull(),
     numberOfPayments: integer("number_of_payments").notNull().default(1),
+    featured: integer("featured", { mode: "boolean" }).notNull().default(false),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (table) => [index("enrollment_tuition_plans_active_idx").on(table.active)],
+  (table) => [
+    index("enrollment_tuition_plans_active_idx").on(table.active),
+    uniqueIndex("enrollment_tuition_plans_single_featured_idx").on(table.featured).where(sql`${table.featured} = 1`),
+  ],
 );
 
 export const enrollmentSchedules = sqliteTable(
@@ -75,13 +79,27 @@ export const enrollmentSchedules = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     name: text("name").notNull(),
-    days: integer("days").notNull().default(0),
     startTime: text("start_time"),
     endTime: text("end_time"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (table) => [index("enrollment_schedules_active_idx").on(table.active)],
+);
+
+export const enrollmentScheduleDays = sqliteTable(
+  "enrollment_schedule_days",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    scheduleId: integer("schedule_id")
+      .notNull()
+      .references(() => enrollmentSchedules.id, { onDelete: "cascade" }),
+    dayId: integer("day_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("enrollment_schedule_days_schedule_day_idx").on(table.scheduleId, table.dayId),
+    index("enrollment_schedule_days_schedule_id_idx").on(table.scheduleId),
+  ],
 );
 
 export const enrollmentProficiencyOptions = sqliteTable(
@@ -158,9 +176,11 @@ export const enrollmentRequests = sqliteTable(
   "enrollment_requests",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    uuid: text("uuid").notNull().$defaultFn(() => crypto.randomUUID()),
     fullName: text("full_name").notNull(),
     email: text("email").notNull(),
     mobile: text("mobile").notNull(),
+    viberWhatsapp: text("viber_whatsapp"),
     country: text("country").notNull().default("Philippines"),
     province: text("province").notNull(),
     cityMunicipality: text("city_municipality").notNull(),
@@ -168,7 +188,7 @@ export const enrollmentRequests = sqliteTable(
     currentStatus: text("current_status", { enum: ["student", "working", "others"] }).notNull(),
     otherStatusDetails: text("other_status_details"),
     occupation: text("occupation"),
-    school: text("school"),
+    course: text("course"),
     proficiency: text("proficiency").notNull(),
     learningGoal: text("learning_goal").notNull(),
     studiedSpanish: integer("studied_spanish", { mode: "boolean" }).notNull(),
@@ -186,6 +206,7 @@ export const enrollmentRequests = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    uniqueIndex("enrollment_requests_uuid_idx").on(table.uuid),
     index("enrollment_requests_created_at_idx").on(table.createdAt),
     index("enrollment_requests_status_idx").on(table.status),
   ],

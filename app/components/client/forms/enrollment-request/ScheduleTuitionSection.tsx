@@ -1,5 +1,5 @@
 import type { EnrollmentFormValues } from "@/lib/enrollment-request/schema";
-import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
+import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
 import { Field, formatTuitionRate, RadioCard, SectionHeading, selectClass, SelectControl } from "./FormPrimitives";
 import type { EnrollmentBatchSetting, EnrollmentForm, ScheduleSetting, TuitionPlanSetting } from "./types";
 
@@ -40,7 +40,7 @@ export function ScheduleTuitionSection({
           <SelectControl className={selectClass} {...form.register("schedule")} required>
             <option value="">Select an option</option>
             {schedules.map((schedule) => {
-              const label = `${schedule.name} — ${formatEnrollmentWeekdays(schedule.days)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`;
+              const label = formatEnrollmentScheduleLabel(schedule);
               return <option key={schedule.id} value={label}>{label}</option>;
             })}
           </SelectControl>
@@ -57,6 +57,7 @@ export function ScheduleTuitionSection({
               selected={values.tuitionPlan === plan.name}
               title={plan.name}
               detail={`${formatTuitionRate(plan.rate)} · ${plan.numberOfPayments === 1 ? "Full payment" : `${plan.numberOfPayments} payments`}`}
+              featured={plan.featured}
               required
               onChange={(value) => update("tuitionPlan", value)}
             />

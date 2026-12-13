@@ -1,7 +1,13 @@
-import { Circle, CircleCheck, LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { LoaderCircle, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
-import { EnrollmentStatusBadge, SortableSettingsItem, SortableSettingsList } from "./EnrollmentSettingsLists";
+import { formatTuitionRate } from "@/lib/utils";
+import {
+  EnrollmentStatusBadge,
+  SettingsItemActions,
+  SortableSettingsItem,
+  SortableSettingsList,
+} from "./EnrollmentSettingsLists";
 import type { EnrollmentBatch, Schedule, TuitionPlan } from "./types";
 
 export function TuitionPlansSettingsSection({
@@ -10,6 +16,7 @@ export function TuitionPlansSettingsSection({
   savingAction,
   onEdit,
   onToggle,
+  onSetFeatured,
   onDelete,
   onReorder,
 }: {
@@ -18,12 +25,13 @@ export function TuitionPlansSettingsSection({
   savingAction: string | null;
   onEdit: (plan: TuitionPlan) => void;
   onToggle: (id: number) => void;
+  onSetFeatured: (id: number) => void;
   onDelete: (id: number) => void;
   onReorder: (sourceId: number, targetId: number) => void;
 }) {
   return (
     <SortableSettingsList items={plans} onReorder={onReorder}>
-      <ul className="divide-y divide-slate-100">
+      <ul className="divide-y divide-slate-100" role="radiogroup" aria-label="Featured tuition plan">
         {plans.map((plan) => (
           <SortableSettingsItem
             key={plan.id}
@@ -37,53 +45,51 @@ export function TuitionPlansSettingsSection({
               <p className="break-words font-semibold text-blue-950">{plan.name}</p>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="break-words text-xs text-slate-600">
-                  PHP {plan.rate.toLocaleString("en-PH")} · {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
+                  {formatTuitionRate(plan.rate)} · {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
                 </p>
                 <EnrollmentStatusBadge active={plan.active} />
+                {plan.featured && (
+                  <span className="inline-flex w-fit items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-800">
+                    <Star className="size-2.5 fill-current" aria-hidden="true" />
+                    Featured
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-0">
+            <div className="flex shrink-0 items-center gap-1">
               <Button
                 type="button"
+                role="radio"
+                aria-checked={plan.featured}
                 variant="ghost"
                 size="icon-sm"
-                disabled={saving}
-                aria-label={`${plan.active ? "Deactivate" : "Activate"} ${plan.name}`}
-                aria-pressed={plan.active}
-                title={plan.active ? "Active — click to deactivate" : "Inactive — click to activate"}
-                className={plan.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                onClick={() => onToggle(plan.id)}
+                disabled={saving || plan.featured}
+                aria-label={plan.featured ? `${plan.name} is featured` : `Set ${plan.name} as featured plan`}
+                title={plan.featured ? "Featured plan" : "Set as featured plan"}
+                className={plan.featured
+                  ? "text-red-800 disabled:opacity-100"
+                  : "text-slate-400 hover:bg-red-50 hover:text-red-800"}
+                onClick={() => onSetFeatured(plan.id)}
               >
-                {savingAction === `plan-toggle-${plan.id}`
+                {savingAction === `plan-feature-${plan.id}`
                   ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  : plan.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+                  : <Star className={plan.featured ? "fill-current" : undefined} aria-hidden="true" />}
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving}
-                aria-label={`Edit ${plan.name}`}
-                title="Edit tuition plan"
-                className="text-blue-950 hover:bg-blue-50"
-                onClick={() => onEdit(plan)}
-              >
-                <Pencil aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving || plans.length === 1}
-                aria-label={`Delete ${plan.name}`}
-                title={plans.length === 1 ? "Keep at least one tuition plan" : "Delete tuition plan"}
-                className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                onClick={() => onDelete(plan.id)}
-              >
-                {savingAction === `plan-delete-${plan.id}`
-                  ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  : <Trash2 aria-hidden="true" />}
-              </Button>
+              <SettingsItemActions
+                itemName={plan.name}
+                active={plan.active}
+                saving={saving}
+                savingAction={savingAction}
+                toggleActionKey={`plan-toggle-${plan.id}`}
+                deleteActionKey={`plan-delete-${plan.id}`}
+                toggleTitle={plan.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+                editTitle="Edit tuition plan"
+                deleteDisabled={plans.length === 1}
+                deleteTitle={plans.length === 1 ? "Keep at least one tuition plan" : "Delete tuition plan"}
+                onToggle={() => onToggle(plan.id)}
+                onEdit={() => onEdit(plan)}
+                onDelete={() => onDelete(plan.id)}
+              />
             </div>
           </SortableSettingsItem>
         ))}
@@ -128,56 +134,29 @@ export function SchedulesSettingsSection({
               <p className="break-words font-semibold text-blue-950">{schedule.name}</p>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="break-words text-xs text-slate-600">
-                  {schedule.days > 0 && schedule.startTime && schedule.endTime
-                    ? `${formatEnrollmentWeekdays(schedule.days)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`
+                  {schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime
+                    ? `${formatEnrollmentWeekdays(schedule.dayIds)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`
                     : "Set class days and time"}
                 </p>
                 <EnrollmentStatusBadge active={schedule.active} />
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving || schedule.days === 0 || !schedule.startTime || !schedule.endTime}
-                aria-label={`${schedule.active ? "Deactivate" : "Activate"} ${schedule.name}`}
-                aria-pressed={schedule.active}
-                title={schedule.active ? "Active — click to deactivate" : "Inactive — click to activate"}
-                className={schedule.active ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"}
-                onClick={() => onToggle(schedule.id)}
-              >
-                {savingAction === `schedule-toggle-${schedule.id}`
-                  ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  : schedule.active ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving}
-                aria-label={`Edit ${schedule.name}`}
-                title="Edit class schedule"
-                className="text-blue-950 hover:bg-blue-50"
-                onClick={() => onEdit(schedule)}
-              >
-                <Pencil aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving || schedules.length === 1}
-                aria-label={`Delete ${schedule.name}`}
-                title={schedules.length === 1 ? "Keep at least one class schedule" : "Delete schedule"}
-                className="text-slate-500 hover:bg-red-50 hover:text-red-800"
-                onClick={() => onDelete(schedule.id)}
-              >
-                {savingAction === `schedule-delete-${schedule.id}`
-                  ? <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  : <Trash2 aria-hidden="true" />}
-              </Button>
-            </div>
+            <SettingsItemActions
+              itemName={schedule.name}
+              active={schedule.active}
+              saving={saving}
+              savingAction={savingAction}
+              toggleActionKey={`schedule-toggle-${schedule.id}`}
+              deleteActionKey={`schedule-delete-${schedule.id}`}
+              toggleDisabled={schedule.dayIds.length === 0 || !schedule.startTime || !schedule.endTime}
+              toggleTitle={schedule.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+              editTitle="Edit class schedule"
+              deleteDisabled={schedules.length === 1}
+              deleteTitle={schedules.length === 1 ? "Keep at least one class schedule" : "Delete schedule"}
+              onToggle={() => onToggle(schedule.id)}
+              onEdit={() => onEdit(schedule)}
+              onDelete={() => onDelete(schedule.id)}
+            />
           </SortableSettingsItem>
         ))}
         {schedules.length === 0 && (
@@ -191,77 +170,53 @@ export function SchedulesSettingsSection({
 export function EnrollmentBatchesSettingsSection({
   batches,
   saving,
+  savingAction,
   onActivate,
   onEdit,
   onDelete,
 }: {
   batches: EnrollmentBatch[];
   saving: boolean;
+  savingAction: string | null;
   onActivate: (id: number) => void;
   onEdit: (batch: EnrollmentBatch) => void;
   onDelete: (batch: EnrollmentBatch) => void;
 }) {
   return (
-    <div className="p-5">
-      <p className="text-xs leading-relaxed text-slate-500">
+    <div>
+      <p className="border-b border-slate-100 px-5 py-3.5 text-xs leading-relaxed text-slate-500">
         Choose which batch appears on new enrollment requests. Existing requests keep their original batch.
       </p>
-      <ul className="mt-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+      <ul className="divide-y divide-slate-100">
         {batches.map((batch) => (
-          <li key={batch.id} className="flex items-center justify-between gap-4 px-4 py-3">
+          <li key={batch.id} className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50/70">
             <div className="min-w-0">
               <p className="break-words font-semibold text-blue-950">{batch.name}</p>
               <div className="mt-1">
                 <EnrollmentStatusBadge active={batch.active} />
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving || batch.active}
-                aria-pressed={batch.active}
-                aria-label={batch.active ? `${batch.name} is active` : `Set ${batch.name} as active`}
-                title={batch.active ? "Active batch" : "Set as active batch"}
-                className={batch.active ? "text-emerald-700" : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"}
-                onClick={() => onActivate(batch.id)}
-              >
-                {batch.active
-                  ? <CircleCheck aria-hidden="true" />
-                  : <Circle aria-hidden="true" />}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={saving}
-                aria-label={`Edit ${batch.name}`}
-                title="Edit batch"
-                className="text-blue-950 hover:bg-blue-50"
-                onClick={() => onEdit(batch)}
-              >
-                <Pencil aria-hidden="true" />
-              </Button>
-              {!batch.active && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={saving}
-                  aria-label={`Delete ${batch.name}`}
-                  title="Delete batch"
-                  className="text-red-700 hover:bg-red-50"
-                  onClick={() => onDelete(batch)}
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              )}
-            </div>
+            <SettingsItemActions
+              itemName={batch.name}
+              active={batch.active}
+              saving={saving}
+              savingAction={savingAction}
+              toggleActionKey={`batch-activate-${batch.id}`}
+              deleteActionKey={`batch-delete-${batch.id}`}
+              toggleDisabled={batch.active}
+              toggleAriaLabel={batch.active ? `${batch.name} is active` : `Set ${batch.name} as active`}
+              toggleTitle={batch.active ? "Active batch" : "Set as active batch"}
+              editTitle="Edit batch"
+              deleteTitle="Delete batch"
+              showDelete={!batch.active}
+              onToggle={() => onActivate(batch.id)}
+              onEdit={() => onEdit(batch)}
+              onDelete={() => onDelete(batch)}
+            />
           </li>
         ))}
         {batches.length === 0 && (
-          <li className="px-4 py-6 text-center text-sm text-slate-500">No batches yet. Add one above.</li>
+          <li className="px-5 py-6 text-center text-sm text-slate-500">No batches yet. Add one above.</li>
         )}
       </ul>
     </div>

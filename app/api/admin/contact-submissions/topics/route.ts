@@ -1,7 +1,7 @@
-import { auth } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { contactInquiryTopics } from "@/lib/db/schema";
 
@@ -14,23 +14,8 @@ const deleteTopicSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const { has } = await auth();
-
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = createTopicSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Enter a topic with 1 to 80 characters." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, createTopicSchema, "Enter a topic with 1 to 80 characters.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const db = await getDb();
@@ -54,23 +39,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const { has } = await auth();
-
-  if (!has({ role: "org:admin" })) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
-
-  const parsed = deleteTopicSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid inquiry topic ID." }, { status: 400 });
-  }
+  const parsed = await requireAdminJson(request, deleteTopicSchema, "Invalid inquiry topic ID.");
+  if (!parsed.success) return parsed.response;
 
   try {
     const db = await getDb();

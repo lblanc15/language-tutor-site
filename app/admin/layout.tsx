@@ -1,8 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
-import { AdminAccessDenied } from "./AdminAccessDenied";
 import { ClerkLoaded, UserButton } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
+import { AdminAccessDenied } from "./AdminAccessDenied";
+import { AdminNav } from "./_components/AdminNav";
 
 export default async function AdminLayout({
   children,
@@ -16,19 +17,30 @@ export default async function AdminLayout({
   }
 
   return (
-    <main className="min-h-screen text-xs font-body">
-      <header>
-        <div className="flex items-center justify-between bg-slate-100 px-6 py-4">
-          <Link className="flex gap-3 items-center" href="/">
-            <Image alt="logo" src="/assets/images/aer-logo.png" width={45} height={45} className="h-11 w-11" priority />
-            <div className="font-heading font-bold uppercase text-xs"><span className="text-blue-950">Academia de Español</span> <span className="text-red-800">Rico</span></div>
+    <main className="min-h-screen bg-slate-50/50 font-body text-sm text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+          <Link className="flex items-center gap-3" href="/">
+            <Image
+              alt="Academia de Español Rico logo"
+              src="/assets/images/aer-logo.png"
+              width={44}
+              height={44}
+              className="size-10 sm:size-11"
+              priority
+            />
+            <div className="font-heading text-xs font-bold uppercase tracking-wide">
+              <span className="text-blue-950">Academia de Español</span>{" "}
+              <span className="text-red-800">Rico</span>
+            </div>
           </Link>
           <ClerkLoaded>
             <UserButton />
           </ClerkLoaded>
         </div>
+        <AdminNav />
       </header>
-      <section className="px-6">
+      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         {children}
       </section>
     </main>
