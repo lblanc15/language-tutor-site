@@ -14,13 +14,19 @@ import {
 export function PaymentQrActions({
   referenceId,
   paymentMethod,
+  qrId,
+  label,
 }: {
   referenceId: string;
   paymentMethod: string;
+  qrId?: number;
+  label?: string;
 }) {
   const [fullViewOpen, setFullViewOpen] = useState(false);
-  const qrSrc = `/api/enrollment/pay/${referenceId}/qr`;
-  const downloadHref = `${qrSrc}?download=1`;
+  const qrSrc = qrId
+    ? `/api/enrollment/pay/${referenceId}/qr?qrId=${qrId}`
+    : `/api/enrollment/pay/${referenceId}/qr`;
+  const downloadHref = qrId ? `${qrSrc}&download=1` : `${qrSrc}?download=1`;
 
   return (
     <>
@@ -49,7 +55,7 @@ export function PaymentQrActions({
         <DialogContent className="border border-slate-200 bg-white p-5 font-body sm:max-w-lg">
           <DialogHeader className="text-center sm:text-center">
             <DialogTitle className="font-heading text-base font-bold text-blue-950">
-              {paymentMethod} QR Code
+              {label ? `${paymentMethod} — ${label}` : `${paymentMethod} QR Code`}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
               Scan directly or take a screenshot of this QR code.

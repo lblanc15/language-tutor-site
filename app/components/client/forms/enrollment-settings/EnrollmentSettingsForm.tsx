@@ -500,8 +500,16 @@ export function EnrollmentSettingsForm({
 
   const savePaymentMethod = async (data: {
     name: string;
-    file: File | null;
-    removeQrCode: boolean;
+    slots: Array<{
+      slotKey: string;
+      kind: "down_payment" | "installment";
+      tuitionPlanId: number | null;
+      sequence: number;
+      amount: number;
+      existingQrId: number | null;
+      file: File | null;
+      remove: boolean;
+    }>;
   }) => {
     const trimmedName = data.name.trim();
     if (!trimmedName) {
@@ -511,8 +519,25 @@ export function EnrollmentSettingsForm({
 
     const formData = new FormData();
     formData.append("name", trimmedName);
-    if (data.file) formData.append("qrCode", data.file);
-    if (data.removeQrCode) formData.append("removeQrCode", "true");
+    formData.append(
+      "qrSlots",
+      JSON.stringify(
+        data.slots.map((slot) => ({
+          slotKey: slot.slotKey,
+          kind: slot.kind,
+          tuitionPlanId: slot.tuitionPlanId,
+          sequence: slot.sequence,
+          amount: slot.amount,
+          existingQrId: slot.existingQrId,
+          remove: slot.remove,
+        })),
+      ),
+    );
+    for (const slot of data.slots) {
+      if (slot.file) {
+        formData.append(`qrFile:${slot.slotKey}`, slot.file);
+      }
+    }
 
     const isAdd = paymentMethodDialogMode === "add";
     const ok = await runPaymentMethodFormMutation({
@@ -564,7 +589,7 @@ export function EnrollmentSettingsForm({
       dispatch({ type: "open-editor", item: {
         type: "plan",
         isNew: true,
-        value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, featured: false, active: true, sortOrder: tuitionPlans.length },
+        value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, downPayment: 0, featured: false, active: true, sortOrder: tuitionPlans.length },
       } });
     } else if (selectedSection === "schedules") {
       dispatch({ type: "open-editor", item: {
@@ -774,8 +799,13 @@ export function EnrollmentSettingsForm({
         dispatch({ type: "editor-error", error: "Enter a payment count between 1 and 12." });
         return;
       }
+      const downPayment = editingItem.value.numberOfPayments > 1 ? editingItem.value.downPayment : 0;
+      if (!Number.isInteger(downPayment) || downPayment < 0 || downPayment > editingItem.value.rate) {
+        dispatch({ type: "editor-error", error: "Down payment must be between 0 and the tuition rate." });
+        return;
+      }
 
-      const item = { ...editingItem.value, name: trimmedName };
+      const item = { ...editingItem.value, name: trimmedName, downPayment };
       await persistSettings({
         tuitionPlans: editingItem.isNew
           ? [...tuitionPlans, item]
@@ -1037,10 +1067,11 @@ export function EnrollmentSettingsForm({
         onSave={() => void saveBatch()}
       />
       <PaymentMethodSettingsDialog
-        key={paymentMethodDialogOpen ? (paymentMethodDialogTarget?.id ?? "new") : "closed"}
+        key={paymentMethodDialogOpen ? `pm-${paymentMethodDialogTarget?.id ?? "new"}` : "pm-closed"}
         open={paymentMethodDialogOpen}
         mode={paymentMethodDialogMode}
         target={paymentMethodDialogTarget}
+        tuitionPlans={tuitionPlans}
         saving={saving}
         error={paymentMethodDialogError}
         onClose={() => {

@@ -64,6 +64,7 @@ export const enrollmentTuitionPlans = sqliteTable(
     name: text("name").notNull(),
     rate: integer("rate").notNull(),
     numberOfPayments: integer("number_of_payments").notNull().default(1),
+    downPayment: integer("down_payment").notNull().default(0),
     featured: integer("featured", { mode: "boolean" }).notNull().default(false),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -144,6 +145,15 @@ export const enrollmentBatches = sqliteTable(
   ],
 );
 
+export const paymentMethodQrKind = ["down_payment", "installment"] as const;
+export type PaymentMethodQrKind = (typeof paymentMethodQrKind)[number];
+
+export const enrollmentDownPaymentSettings = sqliteTable("enrollment_down_payment_settings", {
+  id: integer("id").primaryKey(),
+  amount: integer("amount").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export const paymentMethods = sqliteTable(
   "payment_methods",
   {
@@ -158,6 +168,29 @@ export const paymentMethods = sqliteTable(
   (table) => [
     uniqueIndex("payment_methods_name_idx").on(table.name),
     index("payment_methods_active_idx").on(table.active),
+  ],
+);
+
+export const paymentMethodQrs = sqliteTable(
+  "payment_method_qrs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    paymentMethodId: integer("payment_method_id")
+      .notNull()
+      .references(() => paymentMethods.id, { onDelete: "cascade" }),
+    tuitionPlanId: integer("tuition_plan_id").references(() => enrollmentTuitionPlans.id, {
+      onDelete: "cascade",
+    }),
+    kind: text("kind", { enum: paymentMethodQrKind }).notNull(),
+    sequence: integer("sequence").notNull().default(1),
+    amount: integer("amount").notNull().default(0),
+    qrCodeKey: text("qr_code_key").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("payment_method_qrs_method_idx").on(table.paymentMethodId),
+    index("payment_method_qrs_plan_idx").on(table.tuitionPlanId),
   ],
 );
 
@@ -229,6 +262,28 @@ export const enrollmentRequests = sqliteTable(
     uniqueIndex("enrollment_requests_uuid_idx").on(table.uuid),
     index("enrollment_requests_created_at_idx").on(table.createdAt),
     index("enrollment_requests_status_idx").on(table.status),
+  ],
+);
+
+export const enrollmentPaymentLinks = sqliteTable(
+  "enrollment_payment_links",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    enrollmentRequestId: integer("enrollment_request_id")
+      .notNull()
+      .references(() => enrollmentRequests.id, { onDelete: "cascade" }),
+    referenceId: text("reference_id").notNull().$defaultFn(() => crypto.randomUUID()),
+    kind: text("kind", { enum: paymentMethodQrKind }).notNull(),
+    sequence: integer("sequence").notNull().default(1),
+    amount: integer("amount").notNull().default(0),
+    emailSentAt: integer("email_sent_at", { mode: "timestamp_ms" }),
+    isPaid: integer("is_paid", { mode: "boolean" }).notNull().default(false),
+    paidAt: integer("paid_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("enrollment_payment_links_ref_idx").on(table.referenceId),
+    index("enrollment_payment_links_req_idx").on(table.enrollmentRequestId),
   ],
 );
 

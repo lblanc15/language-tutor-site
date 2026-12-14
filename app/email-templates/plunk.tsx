@@ -70,6 +70,7 @@ interface EnrollmentPaymentEmailProps {
   tuitionRateFormatted: string;
   paymentMethod: string;
   paymentUrl: string;
+  paymentStageLabel?: string;
 }
 
 export function EnrollmentPaymentEmail({
@@ -81,6 +82,7 @@ export function EnrollmentPaymentEmail({
   tuitionRateFormatted,
   paymentMethod,
   paymentUrl,
+  paymentStageLabel,
 }: EnrollmentPaymentEmailProps) {
   return (
     <Html>
@@ -91,13 +93,15 @@ export function EnrollmentPaymentEmail({
             Academia de Español Rico
           </Text>
           <Heading style={{ fontSize: "22px", lineHeight: "1.3", color: "#172554", margin: "0 0 16px" }}>
-            Complete Your Tuition Payment
+            {paymentStageLabel ? `Complete Your ${paymentStageLabel}` : "Complete Your Tuition Payment"}
           </Heading>
           <Text style={{ fontSize: "14px", lineHeight: "1.6", color: "#334155" }}>
             Hi {firstName},
           </Text>
           <Text style={{ fontSize: "14px", lineHeight: "1.6", color: "#334155" }}>
-            Thank you for submitting your enrollment request! Below are your enrollment details and your secure payment link.
+            {paymentStageLabel
+              ? `Here are your payment details and secure QR payment link for your ${paymentStageLabel.toLowerCase()}.`
+              : "Thank you for submitting your enrollment request! Below are your enrollment details and your secure payment link."}
           </Text>
 
           <Section style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "16px", margin: "16px 0" }}>
@@ -108,7 +112,10 @@ export function EnrollmentPaymentEmail({
               <strong>Schedule:</strong> {schedule}
             </Text>
             <Text style={{ fontSize: "13px", margin: "0 0 6px", color: "#334155" }}>
-              <strong>Tuition Plan:</strong> {tuitionPlan} ({tuitionRateFormatted})
+              <strong>Tuition Plan:</strong> {tuitionPlan}
+            </Text>
+            <Text style={{ fontSize: "13px", margin: "0 0 6px", color: "#334155" }}>
+              <strong>{paymentStageLabel ? `${paymentStageLabel} Amount:` : "Amount Due:"}</strong> {tuitionRateFormatted}
             </Text>
             <Text style={{ fontSize: "13px", margin: "0", color: "#334155" }}>
               <strong>Payment Method:</strong> {paymentMethod}

@@ -66,6 +66,7 @@ export async function getEnrollmentSettings() {
       name: plan.name,
       rate: plan.rate,
       numberOfPayments: plan.numberOfPayments,
+      downPayment: plan.numberOfPayments > 1 ? plan.downPayment : 0,
       featured: plan.featured,
       active: plan.active,
       sortOrder: plan.sortOrder,
@@ -106,7 +107,17 @@ export async function getActiveEnrollmentSettings() {
     getActivePaymentMethods(),
   ]);
   return {
-    tuitionPlans: settings.tuitionPlans.filter((plan) => plan.active),
+    tuitionPlans: settings.tuitionPlans
+      .filter((plan) => plan.active)
+      .map((plan) => ({
+        id: plan.id,
+        name: plan.name,
+        rate: plan.rate,
+        numberOfPayments: plan.numberOfPayments,
+        featured: plan.featured,
+        active: plan.active,
+        sortOrder: plan.sortOrder,
+      })),
     schedules: settings.schedules.filter((schedule) =>
       schedule.active && schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime),
     proficiencyLevels: settings.proficiencyLevels.filter((option) => option.active),

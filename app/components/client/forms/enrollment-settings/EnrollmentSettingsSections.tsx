@@ -46,6 +46,9 @@ export function TuitionPlansSettingsSection({
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="break-words text-xs text-slate-600">
                   {formatTuitionRate(plan.rate)} · {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
+                  {plan.numberOfPayments > 1 && plan.downPayment > 0
+                    ? ` · ${formatTuitionRate(plan.downPayment)} down payment`
+                    : ""}
                 </p>
                 <EnrollmentStatusBadge active={plan.active} />
                 {plan.featured && (
@@ -262,7 +265,11 @@ export function PaymentMethodsSettingsSection({
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <EnrollmentStatusBadge active={method.active} />
                 <span className="text-xs text-slate-500">
-                  {method.hasQrCode ? "QR code uploaded" : "No QR code"}
+                  {method.qrs.length > 0
+                    ? `${method.qrs.length} QR ${method.qrs.length === 1 ? "code" : "codes"} uploaded`
+                    : method.hasQrCode
+                      ? "1 QR code uploaded"
+                      : "No QR codes"}
                 </span>
               </div>
             </div>
