@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useReducer, useRef, useState, type ReactNode } from "react";
-import { BadgeDollarSign, CalendarDays, GraduationCap, Plus, Target, UsersRound } from "lucide-react";
+import { BadgeDollarSign, CalendarDays, GraduationCap, Plus, QrCode, Target, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { ADMIN_CARD_CLASS, ADMIN_PRIMARY_BUTTON_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
@@ -16,9 +16,11 @@ import { EnrollmentSettingsEditorDialog } from "./EnrollmentSettingsEditorDialog
 import { OptionSettingsList } from "./EnrollmentSettingsLists";
 import {
   EnrollmentBatchesSettingsSection,
+  PaymentMethodsSettingsSection,
   SchedulesSettingsSection,
   TuitionPlansSettingsSection,
 } from "./EnrollmentSettingsSections";
+import { PaymentMethodSettingsDialog } from "./PaymentMethodSettingsDialog";
 import type {
   ChoiceCategory,
   ChoiceOption,
@@ -26,6 +28,7 @@ import type {
   EnrollmentBatch,
   EnrollmentSettingsAction,
   EnrollmentSettingsData,
+  PaymentMethodSetting,
   Schedule,
   SettingsSection,
   TuitionPlan,
@@ -52,6 +55,11 @@ const settingsSections: Record<SettingsSection, { title: string; description: st
     description: "Manage the options shown for why learners study Spanish.",
     icon: <Target size={19} aria-hidden="true" />,
   },
+  paymentMethods: {
+    title: "Payment methods",
+    description: "Manage payment method names and their private QR codes.",
+    icon: <QrCode size={19} aria-hidden="true" />,
+  },
   batch: {
     title: "Enrollment batches",
     description: "Add batches and choose which one is active for new requests.",
@@ -59,7 +67,7 @@ const settingsSections: Record<SettingsSection, { title: string; description: st
   },
 };
 
-const settingsSectionOrder: SettingsSection[] = ["tuition", "schedules", "proficiency", "learningReasons", "batch"];
+const settingsSectionOrder: SettingsSection[] = ["tuition", "schedules", "proficiency", "learningReasons", "paymentMethods", "batch"];
 
 function reorderById<T extends { id: number; sortOrder: number }>(
   items: T[],
@@ -137,6 +145,7 @@ export function EnrollmentSettingsForm({
   schedules: initialSchedules,
   proficiencyLevels: initialProficiencyLevels,
   learningReasons: initialLearningReasons,
+  paymentMethods: initialPaymentMethods,
   batches: initialBatches,
 }: {
   initialSection?: SettingsSection;
@@ -144,10 +153,16 @@ export function EnrollmentSettingsForm({
   schedules: Schedule[];
   proficiencyLevels: ChoiceOption[];
   learningReasons: ChoiceOption[];
+  paymentMethods: PaymentMethodSetting[];
   batches: EnrollmentBatch[];
 }) {
   const router = useRouter();
   const [batches, setBatches] = useState(initialBatches);
+  const [paymentMethods, setPaymentMethods] = useState(initialPaymentMethods);
+  const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false);
+  const [paymentMethodDialogMode, setPaymentMethodDialogMode] = useState<"add" | "edit">("add");
+  const [paymentMethodDialogTarget, setPaymentMethodDialogTarget] = useState<PaymentMethodSetting | null>(null);
+  const [paymentMethodDialogError, setPaymentMethodDialogError] = useState("");
   const [newBatchName, setNewBatchName] = useState("");
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [batchDialogMode, setBatchDialogMode] = useState<"add" | "edit">("add");
@@ -196,8 +211,10 @@ export function EnrollmentSettingsForm({
         ? proficiencyLevels.length
         : selectedSection === "learningReasons"
           ? learningReasons.length
-          : batches.length;
-  const selectedItemLimit = selectedSection === "tuition" || selectedSection === "proficiency"
+          : selectedSection === "paymentMethods"
+            ? paymentMethods.length
+            : batches.length;
+  const selectedItemLimit = selectedSection === "tuition" || selectedSection === "proficiency" || selectedSection === "paymentMethods"
     ? 20
     : selectedSection === "schedules"
       ? 50
@@ -208,7 +225,11 @@ export function EnrollmentSettingsForm({
       ? "Add schedule"
       : selectedSection === "proficiency"
         ? "Add level"
-        : selectedSection === "learningReasons" ? "Add reason" : "Add batch";
+        : selectedSection === "learningReasons"
+          ? "Add reason"
+          : selectedSection === "paymentMethods"
+            ? "Add method"
+            : "Add batch";
 
   const selectSection = (section: SettingsSection) => {
     dispatch({ type: "select-section", section });
@@ -419,9 +440,126 @@ export function EnrollmentSettingsForm({
       onSuccess: (result) => setBatches(result.batches!),
     });
 
+  const openPaymentMethodDialog = (mode: "add" | "edit", method?: PaymentMethodSetting) => {
+    setPaymentMethodDialogMode(mode);
+    setPaymentMethodDialogTarget(method ?? null);
+    setPaymentMethodDialogError("");
+    setPaymentMethodDialogOpen(true);
+  };
+
+  const runPaymentMethodFormMutation = async ({
+    url,
+    method,
+    body,
+    actionKey,
+    toastId,
+    fallbackError,
+    successMessage,
+    errorTarget = "toast",
+  }: {
+    url: string;
+    method: "POST" | "PATCH" | "DELETE";
+    body?: FormData;
+    actionKey: string;
+    toastId: string;
+    fallbackError: string;
+    successMessage: string;
+    errorTarget?: "toast" | "dialog" | "delete";
+  }) => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    dispatch({ type: "request-start", actionKey });
+
+    try {
+      const response = await fetch(url, { method, body });
+      const result = await readJsonResponse<{ error?: string; paymentMethods?: PaymentMethodSetting[] }>(response);
+      if (!response.ok || !result?.paymentMethods) {
+        const message = result?.error || fallbackError;
+        if (errorTarget === "dialog") setPaymentMethodDialogError(message);
+        else if (errorTarget === "delete") setDeleteError(message);
+        toast.error(message, { id: toastId });
+        dispatch({ type: "request-fail" });
+        return false;
+      }
+
+      setPaymentMethods(result.paymentMethods);
+      toast.success(successMessage, { id: toastId });
+      dispatch({ type: "request-fail" });
+      router.refresh();
+      return true;
+    } catch {
+      if (errorTarget === "dialog") setPaymentMethodDialogError(fallbackError);
+      else if (errorTarget === "delete") setDeleteError(fallbackError);
+      toast.error(fallbackError, { id: toastId });
+      dispatch({ type: "request-fail" });
+      return false;
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  const savePaymentMethod = async (data: {
+    name: string;
+    file: File | null;
+    removeQrCode: boolean;
+  }) => {
+    const trimmedName = data.name.trim();
+    if (!trimmedName) {
+      setPaymentMethodDialogError("Please enter a payment method name.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("name", trimmedName);
+    if (data.file) formData.append("qrCode", data.file);
+    if (data.removeQrCode) formData.append("removeQrCode", "true");
+
+    const isAdd = paymentMethodDialogMode === "add";
+    const ok = await runPaymentMethodFormMutation({
+      url: isAdd
+        ? "/api/admin/settings/payment-methods"
+        : `/api/admin/settings/payment-methods/${paymentMethodDialogTarget?.id}`,
+      method: isAdd ? "POST" : "PATCH",
+      body: formData,
+      actionKey: isAdd ? "payment-method-add" : `payment-method-edit-${paymentMethodDialogTarget?.id}`,
+      toastId: "enrollment-payment-method-save",
+      fallbackError: "Unable to save payment method.",
+      successMessage: isAdd ? "Payment method added." : "Payment method updated.",
+      errorTarget: "dialog",
+    });
+    if (ok) setPaymentMethodDialogOpen(false);
+  };
+
+  const togglePaymentMethod = (method: PaymentMethodSetting) => {
+    const formData = new FormData();
+    formData.append("active", String(!method.active));
+    void runPaymentMethodFormMutation({
+      url: `/api/admin/settings/payment-methods/${method.id}`,
+      method: "PATCH",
+      body: formData,
+      actionKey: `payment-method-toggle-${method.id}`,
+      toastId: "enrollment-payment-method-toggle",
+      fallbackError: "Unable to update payment method.",
+      successMessage: `${method.name} ${!method.active ? "activated" : "deactivated"}.`,
+    });
+  };
+
+  const deletePaymentMethod = (id: number) =>
+    runPaymentMethodFormMutation({
+      url: `/api/admin/settings/payment-methods/${id}`,
+      method: "DELETE",
+      actionKey: `payment-method-delete-${id}`,
+      toastId: "enrollment-payment-method-delete",
+      fallbackError: "Unable to delete payment method.",
+      successMessage: "Payment method deleted.",
+      errorTarget: "delete",
+    });
+
   const addSelectedSetting = () => {
     if (selectedSection === "batch") {
       openBatchDialog("add");
+    } else if (selectedSection === "paymentMethods") {
+      openPaymentMethodDialog("add");
     } else if (selectedSection === "tuition") {
       dispatch({ type: "open-editor", item: {
         type: "plan",
@@ -599,15 +737,17 @@ export function EnrollmentSettingsForm({
 
     const deleted = deleteTarget.type === "batch"
       ? await deleteBatch(deleteTarget.id)
-      : deleteTarget.type === "plan"
-        ? await persistSettings({
-            tuitionPlans: tuitionPlans.filter((plan) => plan.id !== deleteTarget.id),
-            proficiencyLevels,
-            learningReasons,
-          }, `plan-delete-${deleteTarget.id}`, "delete")
-        : deleteTarget.type === "schedule"
-          ? await deleteSchedule(deleteTarget.id)
-          : await deleteOption(deleteTarget.type, deleteTarget.id);
+      : deleteTarget.type === "paymentMethod"
+        ? await deletePaymentMethod(deleteTarget.id)
+        : deleteTarget.type === "plan"
+          ? await persistSettings({
+              tuitionPlans: tuitionPlans.filter((plan) => plan.id !== deleteTarget.id),
+              proficiencyLevels,
+              learningReasons,
+            }, `plan-delete-${deleteTarget.id}`, "delete")
+          : deleteTarget.type === "schedule"
+            ? await deleteSchedule(deleteTarget.id)
+            : await deleteOption(deleteTarget.type, deleteTarget.id);
     if (deleted) closeDeleteDialog();
   };
 
@@ -840,6 +980,17 @@ export function EnrollmentSettingsForm({
                   />
                 )}
 
+                {selectedSection === "paymentMethods" && (
+                  <PaymentMethodsSettingsSection
+                    methods={paymentMethods}
+                    saving={saving}
+                    savingAction={savingAction}
+                    onToggle={togglePaymentMethod}
+                    onEdit={(method) => openPaymentMethodDialog("edit", method)}
+                    onDelete={(method) => openDeleteDialog({ type: "paymentMethod", id: method.id })}
+                  />
+                )}
+
                 {selectedSection === "batch" && (
                   <EnrollmentBatchesSettingsSection
                     batches={batches}
@@ -884,6 +1035,19 @@ export function EnrollmentSettingsForm({
           setBatchDialogOpen(false);
         }}
         onSave={() => void saveBatch()}
+      />
+      <PaymentMethodSettingsDialog
+        key={paymentMethodDialogOpen ? (paymentMethodDialogTarget?.id ?? "new") : "closed"}
+        open={paymentMethodDialogOpen}
+        mode={paymentMethodDialogMode}
+        target={paymentMethodDialogTarget}
+        saving={saving}
+        error={paymentMethodDialogError}
+        onClose={() => {
+          setPaymentMethodDialogError("");
+          setPaymentMethodDialogOpen(false);
+        }}
+        onSave={(data) => void savePaymentMethod(data)}
       />
     </>
   );

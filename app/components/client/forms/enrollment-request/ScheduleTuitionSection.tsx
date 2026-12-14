@@ -1,15 +1,14 @@
 import type { EnrollmentFormValues } from "@/lib/enrollment-request/schema";
 import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
 import { Field, formatTuitionRate, RadioCard, SectionHeading, selectClass, SelectControl } from "./FormPrimitives";
-import type { EnrollmentBatchSetting, EnrollmentForm, ScheduleSetting, TuitionPlanSetting } from "./types";
-
-const paymentMethods = ["GCash", "Maya", "Bank Transfer (BPI / BDO / UnionBank)"];
+import type { EnrollmentBatchSetting, EnrollmentForm, EnrollmentPaymentMethodOption, ScheduleSetting, TuitionPlanSetting } from "./types";
 
 export function ScheduleTuitionSection({
   form,
   values,
   schedules,
   tuitionPlans,
+  paymentMethods,
   currentBatch,
   update,
 }: {
@@ -17,6 +16,7 @@ export function ScheduleTuitionSection({
   values: EnrollmentFormValues;
   schedules: ScheduleSetting[];
   tuitionPlans: TuitionPlanSetting[];
+  paymentMethods: EnrollmentPaymentMethodOption[];
   currentBatch: EnrollmentBatchSetting | null;
   update: (field: keyof EnrollmentFormValues, value: string) => void;
 }) {
@@ -68,7 +68,7 @@ export function ScheduleTuitionSection({
         <legend className="mb-2 text-xs font-semibold text-slate-800">What is your preferred payment method? <span className="text-red-700">*</span></legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {paymentMethods.map((method) => (
-            <RadioCard key={method} name="paymentMethod" value={method} title={method} selected={values.paymentMethod === method} required onChange={(value) => update("paymentMethod", value)} />
+            <RadioCard key={method.id} name="paymentMethod" value={method.name} title={method.name} selected={values.paymentMethod === method.name} required onChange={(value) => update("paymentMethod", value)} />
           ))}
         </div>
       </fieldset>

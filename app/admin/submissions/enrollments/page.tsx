@@ -43,6 +43,7 @@ export default async function EnrollmentSubmissionsPage() {
     tuitionPlan: string;
     tuitionRate: number;
     paymentMethod: string;
+    isFullyPaid: boolean;
     batchName: string | null;
   }> = [];
   let databaseError = false;
@@ -66,6 +67,7 @@ export default async function EnrollmentSubmissionsPage() {
         tuitionPlan: enrollmentRequests.tuitionPlan,
         tuitionRate: enrollmentRequests.tuitionRate,
         paymentMethod: enrollmentRequests.paymentMethod,
+        isFullyPaid: enrollmentRequests.isFullyPaid,
         batchName: enrollmentBatches.name,
       })
       .from(enrollmentRequests)
@@ -101,6 +103,7 @@ export default async function EnrollmentSubmissionsPage() {
             <th className="px-4 py-3.5 font-semibold">Enrollee</th>
             <th className="px-4 py-3.5 font-semibold">Batch</th>
             <th className="px-4 py-3.5 font-semibold">Tuition</th>
+            <th className="px-4 py-3.5 font-semibold">Payment</th>
             <th className="px-4 py-3.5 font-semibold">Preferred Schedule</th>
             <th className="px-4 py-3.5 font-semibold">Address</th>
           </tr>
@@ -157,6 +160,23 @@ export default async function EnrollmentSubmissionsPage() {
                   <p className="font-semibold text-blue-950">{request.tuitionPlan}</p>
                   <p className="text-xs font-medium text-slate-700">{formatTuitionRate(request.tuitionRate)}</p>
                   <p className="text-xs text-slate-500">{request.paymentMethod}</p>
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 align-top">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                      request.isFullyPaid
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-amber-200 bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    <span
+                      className={`size-1.5 rounded-full ${
+                        request.isFullyPaid ? "bg-emerald-600" : "bg-amber-600"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {request.isFullyPaid ? "Fully Paid" : "Unpaid"}
+                  </span>
                 </td>
                 <td className="min-w-48 px-4 py-4 align-top">
                   <p className="font-medium text-slate-800">{scheduleParts.title}</p>
