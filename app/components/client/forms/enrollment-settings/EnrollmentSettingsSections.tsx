@@ -1,4 +1,4 @@
-import { LoaderCircle, Star } from "lucide-react";
+import { LoaderCircle, QrCode, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { formatTuitionRate } from "@/lib/utils";
@@ -8,7 +8,7 @@ import {
   SortableSettingsItem,
   SortableSettingsList,
 } from "./EnrollmentSettingsLists";
-import type { EnrollmentBatch, Schedule, TuitionPlan } from "./types";
+import type { EnrollmentBatch, PaymentMethodSetting, Schedule, TuitionPlan } from "./types";
 
 export function TuitionPlansSettingsSection({
   plans,
@@ -220,5 +220,72 @@ export function EnrollmentBatchesSettingsSection({
         )}
       </ul>
     </div>
+  );
+}
+
+export function PaymentMethodsSettingsSection({
+  methods,
+  saving,
+  savingAction,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  methods: PaymentMethodSetting[];
+  saving: boolean;
+  savingAction: string | null;
+  onToggle: (method: PaymentMethodSetting) => void;
+  onEdit: (method: PaymentMethodSetting) => void;
+  onDelete: (method: PaymentMethodSetting) => void;
+}) {
+  return (
+    <ul className="divide-y divide-slate-100">
+      {methods.map((method) => (
+        <li key={method.id} className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50/70">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+              {method.qrCodeUrl ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={method.qrCodeUrl}
+                    alt={`${method.name} QR code`}
+                    className="size-full object-contain"
+                  />
+                </>
+              ) : (
+                <QrCode className="size-4 text-slate-400" aria-hidden="true" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="break-words font-semibold text-blue-950">{method.name}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <EnrollmentStatusBadge active={method.active} />
+                <span className="text-xs text-slate-500">
+                  {method.hasQrCode ? "QR code uploaded" : "No QR code"}
+                </span>
+              </div>
+            </div>
+          </div>
+          <SettingsItemActions
+            itemName={method.name}
+            active={method.active}
+            saving={saving}
+            savingAction={savingAction}
+            toggleActionKey={`payment-method-toggle-${method.id}`}
+            deleteActionKey={`payment-method-delete-${method.id}`}
+            toggleTitle={method.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+            editTitle="Edit payment method"
+            deleteTitle="Delete payment method"
+            onToggle={() => onToggle(method)}
+            onEdit={() => onEdit(method)}
+            onDelete={() => onDelete(method)}
+          />
+        </li>
+      ))}
+      {methods.length === 0 && (
+        <li className="px-5 py-6 text-center text-sm text-slate-500">No payment methods yet. Add one above.</li>
+      )}
+    </ul>
   );
 }

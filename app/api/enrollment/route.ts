@@ -1,10 +1,15 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { render } from "@react-email/render";
 import { NextResponse } from "next/server";
+import { EnrollmentPaymentEmail } from "@/app/email-templates/plunk";
 import { parseJsonBody } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { enrollmentRequests } from "@/lib/db/schema";
+import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
+import { formatTuitionRate } from "@/lib/utils";
 
 function nullableText(value: string) {
   return value.trim() || null;
@@ -43,6 +48,9 @@ export async function POST(request: Request) {
     if (!settings.learningReasons.some((option) => option.name === values.learningGoal)) {
       return NextResponse.json({ error: "The selected learning reason is not available." }, { status: 400 });
     }
+    if (!settings.paymentMethods.some((method) => method.name === values.paymentMethod)) {
+      return NextResponse.json({ error: "The selected payment method is not available." }, { status: 400 });
+    }
 
     const uuid = crypto.randomUUID();
     await db.insert(enrollmentRequests).values({
@@ -74,6 +82,49 @@ export async function POST(request: Request) {
       notes: nullableText(values.notes),
       batchId: values.batchId,
     });
+
+    const { env } = await getCloudflareContext({ async: true });
+    const emailNotificationsEnabled =
+      (env.EMAIL_NOTIFICATIONS_ENABLED || process.env.EMAIL_NOTIFICATIONS_ENABLED)?.trim() === "true";
+
+    if (emailNotificationsEnabled) {
+      const emailConfig = await getPlunkEmailConfig();
+      if (!emailConfig.ok) {
+        return NextResponse.json(
+          { error: "Your enrollment was saved, but payment email delivery is temporarily unavailable." },
+          { status: 503 },
+        );
+      }
+
+      const firstName = values.fullName.trim().split(/\s+/)[0] || "Student";
+      const paymentUrl = new URL(`/enrollment/pay/${uuid}`, request.url).toString();
+      const paymentEmailHtml = await render(
+        EnrollmentPaymentEmail({
+          firstName,
+          referenceId: uuid,
+          batchName: settings.currentBatch.name,
+          schedule: values.schedule,
+          tuitionPlan: values.tuitionPlan,
+          tuitionRateFormatted: formatTuitionRate(selectedPlan.rate),
+          paymentMethod: values.paymentMethod,
+          paymentUrl,
+        }),
+      );
+
+      const sent = await sendPlunkEmail(emailConfig.apiKey, {
+        to: values.email,
+        subject: `Complete Your Tuition Payment (${settings.currentBatch.name}) | Academia de Español Rico`,
+        body: paymentEmailHtml,
+        reply: emailConfig.adminEmail,
+      });
+
+      if (!sent) {
+        return NextResponse.json(
+          { error: "Your enrollment was saved, but we could not send your payment instructions email." },
+          { status: 502 },
+        );
+      }
+    }
 
     return NextResponse.json({ success: true, uuid }, { status: 201 });
   } catch {

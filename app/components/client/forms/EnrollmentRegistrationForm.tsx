@@ -33,6 +33,7 @@ import { SpanishBackgroundSection } from "./enrollment-request/SpanishBackground
 import { StudentDetailsSection } from "./enrollment-request/StudentDetailsSection";
 import type {
   EnrollmentOptionSetting,
+  EnrollmentPaymentMethodOption,
   EnrollmentSettingsState,
   LocationState,
   ScheduleSetting,
@@ -56,6 +57,7 @@ export const EnrollmentRegistrationForm = () => {
     scheduleSettings: [],
     proficiencyLevels: [],
     learningReasons: [],
+    paymentMethods: [],
     currentBatch: null,
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
@@ -77,7 +79,7 @@ export const EnrollmentRegistrationForm = () => {
     succeeded: submissionSucceeded,
     dialogOpen: successDialogOpen,
   } = submission;
-  const { tuitionPlans, scheduleSettings, proficiencyLevels, learningReasons, currentBatch } = settings;
+  const { tuitionPlans, scheduleSettings, proficiencyLevels, learningReasons, paymentMethods, currentBatch } = settings;
   const {
     countries,
     mode: locationMode,
@@ -163,6 +165,7 @@ export const EnrollmentRegistrationForm = () => {
           schedules?: ScheduleSetting[];
           proficiencyLevels?: EnrollmentOptionSetting[];
           learningReasons?: EnrollmentOptionSetting[];
+          paymentMethods?: EnrollmentPaymentMethodOption[];
           currentBatch?: { id: number; name: string } | null;
         }>(response);
         if (!payload) {
@@ -173,6 +176,7 @@ export const EnrollmentRegistrationForm = () => {
           scheduleSettings: payload.schedules ?? [],
           proficiencyLevels: payload.proficiencyLevels ?? [],
           learningReasons: payload.learningReasons ?? [],
+          paymentMethods: payload.paymentMethods ?? [],
           currentBatch: payload.currentBatch ?? null,
         };
         if (active) {
@@ -182,6 +186,7 @@ export const EnrollmentRegistrationForm = () => {
             || loadedSettings.scheduleSettings.length === 0
             || loadedSettings.proficiencyLevels.length === 0
             || loadedSettings.learningReasons.length === 0
+            || loadedSettings.paymentMethods.length === 0
             || !loadedSettings.currentBatch;
           setSettingsError(hasMissingSettings
             ? "Enrollment options are not configured. Please contact the academy."
@@ -545,6 +550,7 @@ export const EnrollmentRegistrationForm = () => {
               values={values}
               schedules={scheduleSettings}
               tuitionPlans={tuitionPlans}
+              paymentMethods={paymentMethods}
               currentBatch={currentBatch}
               update={update}
             />
@@ -591,7 +597,7 @@ export const EnrollmentRegistrationForm = () => {
               Enrollment request submitted
             </DialogTitle>
             <DialogDescription className="font-body text-sm leading-relaxed text-slate-600">
-              Thank you, {values.fullName}. We received your request and will contact you using your preferred method.
+              Thank you, {values.fullName}. Your enrollment request has been received. An email containing your payment instructions and secure QR payment link will arrive at <span className="font-semibold text-blue-950">{values.email}</span> shortly. Please check your inbox (and spam folder) to complete your payment.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2">

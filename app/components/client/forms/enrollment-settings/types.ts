@@ -4,14 +4,16 @@ import type {
   EnrollmentScheduleSetting,
   EnrollmentTuitionPlanSetting,
 } from "@/lib/settings/enrollment-types";
+import type { PaymentMethodAdminSetting } from "@/lib/settings/payment-methods";
 
 export type TuitionPlan = EnrollmentTuitionPlanSetting;
 export type Schedule = EnrollmentScheduleSetting;
 export type ChoiceOption = EnrollmentOptionSetting;
 export type EnrollmentBatch = EnrollmentBatchSummary;
+export type PaymentMethodSetting = PaymentMethodAdminSetting;
 
 export type ChoiceCategory = "proficiency" | "learningReason";
-export type SettingsSection = "tuition" | "schedules" | "proficiency" | "learningReasons" | "batch";
+export type SettingsSection = "tuition" | "schedules" | "proficiency" | "learningReasons" | "paymentMethods" | "batch";
 
 export type EditingItem =
   | { type: "plan"; isNew: boolean; value: TuitionPlan }

@@ -1,6 +1,7 @@
 import { EnrollmentSettingsForm } from "@/app/components/client/forms/enrollment-settings/EnrollmentSettingsForm";
 import type { SettingsSection } from "@/app/components/client/forms/enrollment-settings/types";
 import { getEnrollmentSettings } from "@/lib/settings/enrollment";
+import { getPaymentMethods } from "@/lib/settings/payment-methods";
 import { ADMIN_ERROR_BANNER_CLASS } from "../../_components/AdminUI";
 
 const validSections = new Set<SettingsSection>([
@@ -8,6 +9,7 @@ const validSections = new Set<SettingsSection>([
   "schedules",
   "proficiency",
   "learningReasons",
+  "paymentMethods",
   "batch",
 ]);
 
@@ -27,10 +29,14 @@ export default async function EnrollmentSettingsPage({
   const initialSection = resolveSection(resolvedSearchParams.section);
 
   let settings;
+  let paymentMethods;
   let databaseError = false;
 
   try {
-    settings = await getEnrollmentSettings();
+    [settings, paymentMethods] = await Promise.all([
+      getEnrollmentSettings(),
+      getPaymentMethods(),
+    ]);
   } catch {
     databaseError = true;
   }
@@ -48,6 +54,7 @@ export default async function EnrollmentSettingsPage({
           schedules={settings?.schedules ?? []}
           proficiencyLevels={settings?.proficiencyLevels ?? []}
           learningReasons={settings?.learningReasons ?? []}
+          paymentMethods={paymentMethods ?? []}
           batches={settings?.batches ?? []}
         />
       )}

@@ -32,3 +32,9 @@ export type EnrollmentBatchSummary = {
 };
 
 export type EnrollmentBatchSetting = Pick<EnrollmentBatchSummary, "id" | "name">;
+
+export type EnrollmentPaymentMethodOption = {
+  id: number;
+  name: string;
+  sortOrder: number;
+};

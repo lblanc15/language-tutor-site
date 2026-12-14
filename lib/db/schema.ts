@@ -144,6 +144,23 @@ export const enrollmentBatches = sqliteTable(
   ],
 );
 
+export const paymentMethods = sqliteTable(
+  "payment_methods",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    qrCodeKey: text("qr_code_key"),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("payment_methods_name_idx").on(table.name),
+    index("payment_methods_active_idx").on(table.active),
+  ],
+);
+
 export const enrollmentSubmissions = sqliteTable(
   "enrollment_submissions",
   {
@@ -202,6 +219,9 @@ export const enrollmentRequests = sqliteTable(
     notes: text("notes"),
     batchId: integer("batch_id").references(() => enrollmentBatches.id),
     status: text("status", { enum: enrollmentRequestStatus }).notNull().default("NEW"),
+    isFullyPaid: integer("is_fully_paid", { mode: "boolean" }).notNull().default(false),
+    paidVerifiedAt: integer("paid_verified_at", { mode: "timestamp_ms" }),
+    paidVerifiedBy: text("paid_verified_by"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },

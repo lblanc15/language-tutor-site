@@ -11,6 +11,7 @@ import {
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
+import { getActivePaymentMethods } from "@/lib/settings/payment-methods";
 import type {
   EnrollmentOptionSetting,
   EnrollmentScheduleSetting,
@@ -100,13 +101,17 @@ export async function getEnrollmentSettings() {
 }
 
 export async function getActiveEnrollmentSettings() {
-  const settings = await getEnrollmentSettings();
+  const [settings, paymentMethods] = await Promise.all([
+    getEnrollmentSettings(),
+    getActivePaymentMethods(),
+  ]);
   return {
     tuitionPlans: settings.tuitionPlans.filter((plan) => plan.active),
     schedules: settings.schedules.filter((schedule) =>
       schedule.active && schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime),
     proficiencyLevels: settings.proficiencyLevels.filter((option) => option.active),
     learningReasons: settings.learningReasons.filter((option) => option.active),
+    paymentMethods,
     currentBatch: settings.currentBatch,
   };
 }

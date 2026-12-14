@@ -28,6 +28,12 @@
       "migrations_dir": "drizzle/migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "ricospanishacademy-dev-bucket"
+    }
+  ],
   "env": {
     "preview": {
       "services": [
@@ -42,6 +48,12 @@
           "database_name": "rico_spanish_academy_dev_db",
           "database_id": "e9f23724-4091-4d6d-af9c-6e3291f42aeb",
           "migrations_dir": "drizzle/migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "BUCKET",
+          "bucket_name": "ricospanishacademy-dev-bucket"
         }
       ]
     }

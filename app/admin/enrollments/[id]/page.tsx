@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import {
   ArrowLeft,
-  BadgeCheck,
   Check,
   Clock,
   Languages,
@@ -23,6 +22,7 @@ import {
   ADMIN_PRIMARY_BUTTON_CLASS,
 } from "../../_components/AdminUI";
 import { getFacebookHref, getNameInitials } from "../helpers";
+import { EnrollmentPaymentStatusButton } from "./EnrollmentPaymentStatusButton";
 
 const statusMeta = {
   NEW: {
@@ -120,6 +120,8 @@ export default async function EnrollmentRequestDetailPage({
     contactMethod: string;
     notes: string | null;
     status: keyof typeof statusMeta;
+    isFullyPaid: boolean;
+    paidVerifiedAt: Date | null;
     batchName: string | null;
   } | undefined;
   let databaseError = false;
@@ -155,6 +157,8 @@ export default async function EnrollmentRequestDetailPage({
         contactMethod: enrollmentRequests.contactMethod,
         notes: enrollmentRequests.notes,
         status: enrollmentRequests.status,
+        isFullyPaid: enrollmentRequests.isFullyPaid,
+        paidVerifiedAt: enrollmentRequests.paidVerifiedAt,
         batchName: enrollmentBatches.name,
       })
       .from(enrollmentRequests)
@@ -238,16 +242,10 @@ export default async function EnrollmentRequestDetailPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              type="button"
-              variant="outline"
-              disabled
-              title="Payment verification will be enabled with the payment workflow"
-              className="h-9 gap-1.5 rounded-lg border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700"
-            >
-              <BadgeCheck className="size-4" aria-hidden="true" />
-              Verify Payment
-            </Button>
+            <EnrollmentPaymentStatusButton
+              enrollmentUuid={request.uuid}
+              initialIsFullyPaid={request.isFullyPaid}
+            />
             <Button
               type="button"
               disabled
@@ -409,16 +407,20 @@ export default async function EnrollmentRequestDetailPage({
               </li>
               <li className="flex items-start gap-3">
                 <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
-                  isEnrolled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                  request.isFullyPaid || isEnrolled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
                 }`}>
-                  {isEnrolled
+                  {request.isFullyPaid || isEnrolled
                     ? <Check className="size-3.5" aria-hidden="true" />
                     : <Clock className="size-3.5" aria-hidden="true" />}
                 </span>
                 <div>
                   <p className="text-xs font-semibold text-blue-950">Payment Verification</p>
                   <p className="text-xs text-slate-500">
-                    {isEnrolled ? "Verified" : "Awaiting admin review"}
+                    {request.isFullyPaid
+                      ? "Verified · Tuition fully paid"
+                      : isEnrolled
+                        ? "Verified"
+                        : "Awaiting admin review"}
                   </p>
                 </div>
               </li>

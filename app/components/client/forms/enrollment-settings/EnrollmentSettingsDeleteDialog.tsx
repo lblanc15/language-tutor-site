@@ -1,7 +1,7 @@
 import { AdminDialog, AdminDialogFooterActions } from "@/app/admin/_components/AdminDialog";
 
 export type EnrollmentSettingsDeleteTarget = {
-  type: "plan" | "schedule" | "proficiency" | "learningReason" | "batch";
+  type: "plan" | "schedule" | "proficiency" | "learningReason" | "paymentMethod" | "batch";
   id: number;
 };
 

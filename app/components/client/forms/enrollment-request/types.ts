@@ -8,6 +8,7 @@ import type {
 import type {
   EnrollmentBatchSetting,
   EnrollmentOptionSetting,
+  EnrollmentPaymentMethodOption,
   EnrollmentScheduleSetting,
   EnrollmentTuitionPlanSetting,
 } from "@/lib/settings/enrollment-types";
@@ -24,7 +25,7 @@ export type LocationSettlement = {
 
 export type TuitionPlanSetting = EnrollmentTuitionPlanSetting;
 export type ScheduleSetting = EnrollmentScheduleSetting;
-export type { EnrollmentBatchSetting, EnrollmentOptionSetting };
+export type { EnrollmentBatchSetting, EnrollmentOptionSetting, EnrollmentPaymentMethodOption };
 
 export type EnrollmentForm = UseFormReturn<
   EnrollmentFormValues,
@@ -37,6 +38,7 @@ export type EnrollmentSettingsState = {
   scheduleSettings: ScheduleSetting[];
   proficiencyLevels: EnrollmentOptionSetting[];
   learningReasons: EnrollmentOptionSetting[];
+  paymentMethods: EnrollmentPaymentMethodOption[];
   currentBatch: EnrollmentBatchSetting | null;
 };
 
