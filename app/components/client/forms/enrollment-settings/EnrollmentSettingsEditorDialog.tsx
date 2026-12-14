@@ -109,11 +109,36 @@ export function EnrollmentSettingsEditorDialog({
                 max="12"
                 disabled={saving}
                 value={editingItem.value.numberOfPayments}
-                onChange={(event) => dispatch({ type: "update-plan-editor", patch: { numberOfPayments: Number(event.target.value) } })}
+                onChange={(event) => {
+                  const nextCount = Number(event.target.value);
+                  dispatch({
+                    type: "update-plan-editor",
+                    patch: {
+                      numberOfPayments: nextCount,
+                      ...(nextCount <= 1 ? { downPayment: 0 } : {}),
+                    },
+                  });
+                }}
                 className={ADMIN_INPUT_CLASS}
               />
             </label>
           </div>
+          {editingItem.value.numberOfPayments > 1 && (
+            <label className="block space-y-2 text-sm font-semibold text-slate-700">
+              Down payment <span className="font-normal text-slate-500">(PHP)</span>
+              <Input
+                type="number"
+                min="0"
+                max="1000000"
+                step="1"
+                disabled={saving}
+                value={editingItem.value.downPayment || ""}
+                onChange={(event) => dispatch({ type: "update-plan-editor", patch: { downPayment: Number(event.target.value) } })}
+                placeholder="0"
+                className={ADMIN_INPUT_CLASS}
+              />
+            </label>
+          )}
         </div>
       )}
 

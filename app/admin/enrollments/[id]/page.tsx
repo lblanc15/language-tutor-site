@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import {
   ArrowLeft,
   Check,
@@ -7,22 +7,29 @@ import {
   MessageSquare,
   Receipt,
   User,
-  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { Button } from "@/components/ui/button";
 import { getDb } from "@/lib/db";
-import { enrollmentBatches, enrollmentRequests } from "@/lib/db/schema";
+import {
+  enrollmentBatches,
+  enrollmentPaymentLinks,
+  enrollmentRequests,
+  enrollmentTuitionPlans,
+} from "@/lib/db/schema";
 import { formatTuitionRate } from "@/lib/utils";
 import {
   ADMIN_CARD_CLASS,
   ADMIN_ERROR_BANNER_CLASS,
-  ADMIN_PRIMARY_BUTTON_CLASS,
 } from "../../_components/AdminUI";
 import { getFacebookHref, getNameInitials } from "../helpers";
+import { EnrollmentCohortButton } from "./EnrollmentCohortButton";
 import { EnrollmentPaymentStatusButton } from "./EnrollmentPaymentStatusButton";
+import {
+  EnrollmentPaymentStagesCard,
+  type PaymentStageItem,
+} from "./EnrollmentPaymentStagesCard";
 
 const statusMeta = {
   NEW: {
@@ -124,6 +131,7 @@ export default async function EnrollmentRequestDetailPage({
     paidVerifiedAt: Date | null;
     batchName: string | null;
   } | undefined;
+  const paymentStages: PaymentStageItem[] = [];
   let databaseError = false;
 
   try {
@@ -167,6 +175,58 @@ export default async function EnrollmentRequestDetailPage({
       .limit(1);
 
     request = row;
+
+    if (row) {
+      const [planRows, linkRows] = await Promise.all([
+        db
+          .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
+          .from(enrollmentTuitionPlans)
+          .where(eq(enrollmentTuitionPlans.name, row.tuitionPlan))
+          .limit(1),
+        db
+          .select()
+          .from(enrollmentPaymentLinks)
+          .where(eq(enrollmentPaymentLinks.enrollmentRequestId, row.id))
+          .orderBy(asc(enrollmentPaymentLinks.sequence), asc(enrollmentPaymentLinks.id)),
+      ]);
+
+      const totalPayments = planRows[0]?.numberOfPayments ?? 1;
+      const isInstallment = totalPayments > 1;
+      const linkMap = new Map(linkRows.map((l) => [`${l.kind}-${l.sequence}`, l]));
+
+      if (isInstallment) {
+        const dpLink = linkMap.get("down_payment-1");
+        paymentStages.push({
+          kind: "down_payment",
+          sequence: 1,
+          label: "Down Payment",
+          referenceId: dpLink?.referenceId ?? null,
+          emailSentAt: dpLink?.emailSentAt ? dpLink.emailSentAt.toISOString() : null,
+          isPaid: dpLink?.isPaid ?? false,
+        });
+        for (let seq = 1; seq <= totalPayments; seq += 1) {
+          const link = linkMap.get(`installment-${seq}`);
+          paymentStages.push({
+            kind: "installment",
+            sequence: seq,
+            label: `Payment ${seq} of ${totalPayments}`,
+            referenceId: link?.referenceId ?? null,
+            emailSentAt: link?.emailSentAt ? link.emailSentAt.toISOString() : null,
+            isPaid: link?.isPaid ?? false,
+          });
+        }
+      } else {
+        const fullLink = linkMap.get("installment-1");
+        paymentStages.push({
+          kind: "installment",
+          sequence: 1,
+          label: "Full Payment",
+          referenceId: fullLink?.referenceId ?? null,
+          emailSentAt: fullLink?.emailSentAt ? fullLink.emailSentAt.toISOString() : null,
+          isPaid: fullLink?.isPaid ?? false,
+        });
+      }
+    }
   } catch {
     databaseError = true;
   }
@@ -197,6 +257,13 @@ export default async function EnrollmentRequestDetailPage({
     minute: "2-digit",
   });
   const isEnrolled = request.status === "ENROLLED";
+  const isInstallment = paymentStages.length > 1;
+  const isDownPaymentPaid =
+    request.isFullyPaid || (paymentStages.find((stage) => stage.kind === "down_payment")?.isPaid ?? false);
+  const canConfirmEnrollment = request.isFullyPaid || (isInstallment && isDownPaymentPaid);
+  const confirmDisabledReason = isInstallment
+    ? "Verify the down payment first before confirming enrollment"
+    : "Verify tuition payment first before confirming enrollment";
   const addressDisplay = request.country && request.country !== "Philippines"
     ? `${request.cityMunicipality}, ${request.province}, ${request.country}`
     : `${request.cityMunicipality}, ${request.province}`;
@@ -243,23 +310,23 @@ export default async function EnrollmentRequestDetailPage({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <EnrollmentPaymentStatusButton
+              key={String(request.isFullyPaid)}
               enrollmentUuid={request.uuid}
               initialIsFullyPaid={request.isFullyPaid}
             />
-            <Button
-              type="button"
-              disabled
-              title="Cohort assignment will be enabled with the payment workflow"
-              className={`h-9 gap-1.5 px-3.5 text-xs ${ADMIN_PRIMARY_BUTTON_CLASS}`}
-            >
-              <UserPlus className="size-4" aria-hidden="true" />
-              {isEnrolled ? "Added to Cohort" : "Add to Cohort"}
-            </Button>
+            <EnrollmentCohortButton
+              key={`${request.status}-${String(canConfirmEnrollment)}`}
+              enrollmentUuid={request.uuid}
+              batchName={request.batchName}
+              initialIsEnrolled={isEnrolled}
+              canConfirm={canConfirmEnrollment}
+              disabledReason={confirmDisabledReason}
+            />
           </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <section className={`${ADMIN_CARD_CLASS} divide-y divide-slate-200`}>
           <div className="p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
@@ -366,6 +433,119 @@ export default async function EnrollmentRequestDetailPage({
         </section>
 
         <aside className="space-y-6">
+          <section className={`${ADMIN_CARD_CLASS} border-blue-200/80 p-5 ring-1 ring-blue-100 sm:p-6`}>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="font-heading text-base font-bold text-blue-950">
+                  Admissions Progress
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {isInstallment
+                    ? "Verify down payment to unlock confirmation."
+                    : "Verify tuition payment to unlock confirmation."}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-950">
+                {isInstallment ? "Installment" : "Full Payment"}
+              </span>
+            </div>
+            <ol className="mt-4 space-y-4">
+              <li className="flex items-start gap-3">
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+                  <Check className="size-3.5" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-blue-950">Application Received</p>
+                  <p className="text-xs text-slate-500">
+                    {submittedDate} · {submittedTime}
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
+                  request.isFullyPaid
+                    ? "bg-emerald-50 text-emerald-700"
+                    : isInstallment && isDownPaymentPaid
+                      ? "bg-blue-50 text-blue-800"
+                      : "bg-slate-100 text-slate-500"
+                }`}>
+                  {request.isFullyPaid
+                    ? <Check className="size-3.5" aria-hidden="true" />
+                    : <Clock className="size-3.5" aria-hidden="true" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-blue-950">Payment Verification</p>
+                  <p className="text-xs text-slate-500">
+                    {request.isFullyPaid
+                      ? "Verified · Tuition fully paid"
+                      : isInstallment && isDownPaymentPaid
+                        ? "Down payment verified · Balance pending"
+                        : isInstallment
+                          ? "Awaiting down payment verification"
+                          : "Awaiting payment verification"}
+                  </p>
+                  {isInstallment && (
+                    <ul className="mt-2.5 space-y-1.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
+                      {paymentStages.map((stage) => {
+                        const paid = request.isFullyPaid || stage.isPaid;
+                        return (
+                          <li
+                            key={`${stage.kind}-${stage.sequence}`}
+                            className="flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                              {paid ? (
+                                <Check className="size-3 text-emerald-600" aria-hidden="true" />
+                              ) : (
+                                <Clock className="size-3 text-slate-400" aria-hidden="true" />
+                              )}
+                              {stage.label}
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                paid ? "text-emerald-700" : "text-slate-500"
+                              }`}
+                            >
+                              {paid ? "Verified" : "Pending"}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
+                  isEnrolled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                }`}>
+                  {isEnrolled
+                    ? <Check className="size-3.5" aria-hidden="true" />
+                    : <Clock className="size-3.5" aria-hidden="true" />}
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-blue-950">Enrollment Confirmed</p>
+                  <p className="text-xs text-slate-500">
+                    {isEnrolled
+                      ? (request.batchName ?? "Enrolled")
+                      : canConfirmEnrollment
+                        ? "Ready for admin confirmation"
+                        : isInstallment
+                          ? "Locked until down payment is verified"
+                          : "Locked until tuition payment is verified"}
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <EnrollmentPaymentStagesCard
+            key={`${request.isFullyPaid}-${paymentStages.map((s) => `${s.isPaid}-${s.referenceId ?? ""}`).join(",")}`}
+            enrollmentUuid={request.uuid}
+            isFullyPaid={request.isFullyPaid}
+            initialStages={paymentStages}
+          />
+
           <section className={`${ADMIN_CARD_CLASS} p-5 sm:p-6`}>
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <h2 className="font-heading text-base font-bold text-blue-950">
@@ -387,59 +567,6 @@ export default async function EnrollmentRequestDetailPage({
               </div>
               <DetailItem label="Preferred Payment Method" value={request.paymentMethod} />
             </dl>
-          </section>
-
-          <section className={`${ADMIN_CARD_CLASS} p-5 sm:p-6`}>
-            <h2 className="border-b border-slate-100 pb-4 font-heading text-base font-bold text-blue-950">
-              Admissions Progress
-            </h2>
-            <ol className="mt-4 space-y-4">
-              <li className="flex items-start gap-3">
-                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                  <Check className="size-3.5" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-blue-950">Application Received</p>
-                  <p className="text-xs text-slate-500">
-                    {submittedDate} · {submittedTime}
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
-                  request.isFullyPaid || isEnrolled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-                }`}>
-                  {request.isFullyPaid || isEnrolled
-                    ? <Check className="size-3.5" aria-hidden="true" />
-                    : <Clock className="size-3.5" aria-hidden="true" />}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-blue-950">Payment Verification</p>
-                  <p className="text-xs text-slate-500">
-                    {request.isFullyPaid
-                      ? "Verified · Tuition fully paid"
-                      : isEnrolled
-                        ? "Verified"
-                        : "Awaiting admin review"}
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
-                  isEnrolled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-                }`}>
-                  {isEnrolled
-                    ? <Check className="size-3.5" aria-hidden="true" />
-                    : <Clock className="size-3.5" aria-hidden="true" />}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-blue-950">Added to Cohort</p>
-                  <p className="text-xs text-slate-500">
-                    {isEnrolled ? (request.batchName ?? "Assigned") : "Pending cohort assignment"}
-                  </p>
-                </div>
-              </li>
-            </ol>
           </section>
         </aside>
       </div>

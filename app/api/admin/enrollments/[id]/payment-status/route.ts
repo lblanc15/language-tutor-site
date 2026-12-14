@@ -1,10 +1,14 @@
 import { auth } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
-import { enrollmentRequests } from "@/lib/db/schema";
+import {
+  enrollmentPaymentLinks,
+  enrollmentRequests,
+  enrollmentTuitionPlans,
+} from "@/lib/db/schema";
 
 const requestSchema = z.object({
   isFullyPaid: z.boolean(),
@@ -29,7 +33,7 @@ export async function PATCH(
     const [existing] = await db
       .select({
         id: enrollmentRequests.id,
-        status: enrollmentRequests.status,
+        tuitionPlan: enrollmentRequests.tuitionPlan,
       })
       .from(enrollmentRequests)
       .where(eq(enrollmentRequests.uuid, parsedUuid.data))
@@ -40,20 +44,46 @@ export async function PATCH(
     }
 
     const now = new Date();
-    const nextStatus = parsed.data.isFullyPaid
-      ? (existing.status === "ARCHIVED" ? "ARCHIVED" : "ENROLLED")
-      : (existing.status === "ENROLLED" ? "NEW" : existing.status);
-
     await db
       .update(enrollmentRequests)
       .set({
         isFullyPaid: parsed.data.isFullyPaid,
         paidVerifiedAt: parsed.data.isFullyPaid ? now : null,
         paidVerifiedBy: parsed.data.isFullyPaid ? (userId ?? null) : null,
-        status: nextStatus,
         updatedAt: now,
       })
       .where(eq(enrollmentRequests.id, existing.id));
+
+    if (parsed.data.isFullyPaid) {
+      await db
+        .update(enrollmentPaymentLinks)
+        .set({
+          isPaid: true,
+          paidAt: now,
+        })
+        .where(eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id));
+    } else {
+      const [plan] = await db
+        .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
+        .from(enrollmentTuitionPlans)
+        .where(eq(enrollmentTuitionPlans.name, existing.tuitionPlan))
+        .limit(1);
+
+      const lastSequence = Math.max(1, plan?.numberOfPayments ?? 1);
+      await db
+        .update(enrollmentPaymentLinks)
+        .set({
+          isPaid: false,
+          paidAt: null,
+        })
+        .where(
+          and(
+            eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id),
+            eq(enrollmentPaymentLinks.kind, "installment"),
+            eq(enrollmentPaymentLinks.sequence, lastSequence),
+          ),
+        );
+    }
 
     return NextResponse.json({
       success: true,

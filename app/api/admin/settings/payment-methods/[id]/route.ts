@@ -2,12 +2,8 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
-import { paymentMethods } from "@/lib/db/schema";
-import {
-  deletePaymentMethodQr,
-  uploadPaymentMethodQr,
-  validateQrCodeFile,
-} from "@/lib/r2/payment-qr";
+import { paymentMethodQrs, paymentMethods } from "@/lib/db/schema";
+import { deletePaymentMethodQr, syncPaymentMethodQrSlots } from "@/lib/r2/payment-qr";
 import { getPaymentMethods } from "@/lib/settings/payment-methods";
 
 function parseId(raw: string): number | null {
@@ -57,25 +53,6 @@ export async function PATCH(
 
   const rawActive = formData.get("active");
   const nextActive = typeof rawActive === "string" ? rawActive !== "false" : existing.active;
-  const removeQrCode = formData.get("removeQrCode") === "true";
-  const rawQr = formData.get("qrCode");
-
-  let nextQrCodeKey = removeQrCode ? null : existing.qrCodeKey;
-  let newlyUploadedKey: string | null = null;
-
-  if (rawQr instanceof File && rawQr.size > 0) {
-    const validation = validateQrCodeFile(rawQr);
-    if (!validation.ok) {
-      return NextResponse.json({ error: validation.error }, { status: 400 });
-    }
-    try {
-      newlyUploadedKey = await uploadPaymentMethodQr(validation.file, validation.ext);
-      nextQrCodeKey = newlyUploadedKey;
-    } catch (error) {
-      console.error("Unable to upload payment QR code:", error);
-      return NextResponse.json({ error: "Unable to upload QR code image." }, { status: 500 });
-    }
-  }
 
   try {
     await db
@@ -83,13 +60,17 @@ export async function PATCH(
       .set({
         name: nextName,
         active: nextActive,
-        qrCodeKey: nextQrCodeKey,
         updatedAt: new Date(),
       })
       .where(eq(paymentMethods.id, id));
 
-    if (existing.qrCodeKey && existing.qrCodeKey !== nextQrCodeKey) {
-      await deletePaymentMethodQr(existing.qrCodeKey);
+    const syncResult = await syncPaymentMethodQrSlots({
+      db,
+      paymentMethodId: id,
+      formData,
+    });
+    if (!syncResult.ok) {
+      return NextResponse.json({ error: syncResult.error }, { status: syncResult.status });
     }
 
     return NextResponse.json({
@@ -97,9 +78,9 @@ export async function PATCH(
       paymentMethods: await getPaymentMethods(),
     });
   } catch (error) {
-    await deletePaymentMethodQr(newlyUploadedKey);
-    const message = error instanceof Error ? error.message : "";
-    if (message.includes("UNIQUE") || message.includes("unique")) {
+    const causeMessage = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
+    const fullMessage = `${error instanceof Error ? error.message : ""} ${causeMessage}`.toLowerCase();
+    if (fullMessage.includes("unique")) {
       return NextResponse.json(
         { error: "A payment method with that name already exists." },
         { status: 409 },
@@ -135,8 +116,16 @@ export async function DELETE(
       return NextResponse.json({ error: "Payment method not found." }, { status: 404 });
     }
 
+    const qrRows = await db
+      .select({ qrCodeKey: paymentMethodQrs.qrCodeKey })
+      .from(paymentMethodQrs)
+      .where(eq(paymentMethodQrs.paymentMethodId, id));
+
     await db.delete(paymentMethods).where(eq(paymentMethods.id, id));
-    await deletePaymentMethodQr(existing.qrCodeKey);
+    await Promise.all([
+      deletePaymentMethodQr(existing.qrCodeKey),
+      ...qrRows.map((row) => deletePaymentMethodQr(row.qrCodeKey)),
+    ]);
 
     return NextResponse.json({
       success: true,

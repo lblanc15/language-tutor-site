@@ -141,6 +141,27 @@
       "when": 1797233751570,
       "tag": "0019_panoramic_dormammu",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797252617631,
+      "tag": "0020_melted_warhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797253524416,
+      "tag": "0021_low_namorita",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797255157368,
+      "tag": "0022_green_dreaming_celestial",
+      "breakpoints": true
     }
   ]
 }

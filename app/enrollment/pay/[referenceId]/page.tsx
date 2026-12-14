@@ -1,11 +1,22 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { ArrowLeft, Mail, QrCode, Receipt, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { enrollmentBatches, enrollmentRequests, paymentMethods } from "@/lib/db/schema";
+import {
+  enrollmentBatches,
+  enrollmentPaymentLinks,
+  enrollmentRequests,
+  enrollmentTuitionPlans,
+  paymentMethodQrs,
+  paymentMethods,
+} from "@/lib/db/schema";
+import {
+  getExpectedPaymentStageKeys,
+  hasUnpaidPreviousStage,
+} from "@/lib/enrollment/payment-links";
 import { formatTuitionRate } from "@/lib/utils";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { PaymentQrActions } from "./PaymentQrActions";
@@ -21,6 +32,13 @@ export const metadata: Metadata = {
   },
 };
 
+type DisplayQr = {
+  id?: number;
+  label: string;
+  amount: number | null;
+  src: string;
+};
+
 export default async function EnrollmentPayPage({
   params,
 }: {
@@ -33,6 +51,7 @@ export default async function EnrollmentPayPage({
   }
 
   let enrollment: {
+    id: number;
     uuid: string;
     fullName: string;
     schedule: string;
@@ -42,36 +61,178 @@ export default async function EnrollmentPayPage({
     isFullyPaid: boolean;
     batchName: string | null;
   } | undefined;
-  let hasQrCode = false;
+  let stageLabel: string | null = null;
+  let amountDue = 0;
+  let activeReferenceId = parsedUuid.data;
+  let isLinkPaid = false;
+  const displayQrs: DisplayQr[] = [];
   let databaseError = false;
 
   try {
     const db = await getDb();
-    const [row] = await db
-      .select({
-        uuid: enrollmentRequests.uuid,
-        fullName: enrollmentRequests.fullName,
-        schedule: enrollmentRequests.schedule,
-        tuitionPlan: enrollmentRequests.tuitionPlan,
-        tuitionRate: enrollmentRequests.tuitionRate,
-        paymentMethod: enrollmentRequests.paymentMethod,
-        isFullyPaid: enrollmentRequests.isFullyPaid,
-        batchName: enrollmentBatches.name,
-      })
-      .from(enrollmentRequests)
-      .leftJoin(enrollmentBatches, eq(enrollmentRequests.batchId, enrollmentBatches.id))
-      .where(eq(enrollmentRequests.uuid, parsedUuid.data))
+    const [paymentLink] = await db
+      .select()
+      .from(enrollmentPaymentLinks)
+      .where(eq(enrollmentPaymentLinks.referenceId, parsedUuid.data))
       .limit(1);
 
-    enrollment = row;
+    const [row] = paymentLink
+      ? await db
+          .select({
+            id: enrollmentRequests.id,
+            uuid: enrollmentRequests.uuid,
+            fullName: enrollmentRequests.fullName,
+            schedule: enrollmentRequests.schedule,
+            tuitionPlan: enrollmentRequests.tuitionPlan,
+            tuitionRate: enrollmentRequests.tuitionRate,
+            paymentMethod: enrollmentRequests.paymentMethod,
+            isFullyPaid: enrollmentRequests.isFullyPaid,
+            batchName: enrollmentBatches.name,
+          })
+          .from(enrollmentRequests)
+          .leftJoin(enrollmentBatches, eq(enrollmentRequests.batchId, enrollmentBatches.id))
+          .where(eq(enrollmentRequests.id, paymentLink.enrollmentRequestId))
+          .limit(1)
+      : await db
+          .select({
+            id: enrollmentRequests.id,
+            uuid: enrollmentRequests.uuid,
+            fullName: enrollmentRequests.fullName,
+            schedule: enrollmentRequests.schedule,
+            tuitionPlan: enrollmentRequests.tuitionPlan,
+            tuitionRate: enrollmentRequests.tuitionRate,
+            paymentMethod: enrollmentRequests.paymentMethod,
+            isFullyPaid: enrollmentRequests.isFullyPaid,
+            batchName: enrollmentBatches.name,
+          })
+          .from(enrollmentRequests)
+          .leftJoin(enrollmentBatches, eq(enrollmentRequests.batchId, enrollmentBatches.id))
+          .where(eq(enrollmentRequests.uuid, parsedUuid.data))
+          .limit(1);
 
-    if (enrollment && !enrollment.isFullyPaid) {
+    enrollment = row;
+    isLinkPaid = Boolean(paymentLink?.isPaid);
+
+    if (enrollment && !enrollment.isFullyPaid && !isLinkPaid) {
       const [method] = await db
-        .select({ qrCodeKey: paymentMethods.qrCodeKey })
+        .select({
+          id: paymentMethods.id,
+          qrCodeKey: paymentMethods.qrCodeKey,
+        })
         .from(paymentMethods)
         .where(eq(paymentMethods.name, enrollment.paymentMethod))
         .limit(1);
-      hasQrCode = Boolean(method?.qrCodeKey);
+
+      const [plan] = await db
+        .select({
+          id: enrollmentTuitionPlans.id,
+          numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
+        })
+        .from(enrollmentTuitionPlans)
+        .where(eq(enrollmentTuitionPlans.name, enrollment.tuitionPlan))
+        .limit(1);
+
+      if (paymentLink) {
+        const allLinks = await db
+          .select({
+            kind: enrollmentPaymentLinks.kind,
+            sequence: enrollmentPaymentLinks.sequence,
+            isPaid: enrollmentPaymentLinks.isPaid,
+          })
+          .from(enrollmentPaymentLinks)
+          .where(eq(enrollmentPaymentLinks.enrollmentRequestId, paymentLink.enrollmentRequestId));
+
+        const totalPayments = plan?.numberOfPayments ?? 1;
+        const expectedKeys = getExpectedPaymentStageKeys(totalPayments);
+        if (hasUnpaidPreviousStage(expectedKeys, allLinks, paymentLink.kind, paymentLink.sequence)) {
+          notFound();
+        }
+
+        activeReferenceId = paymentLink.referenceId;
+        stageLabel = paymentLink.kind === "down_payment"
+          ? "Down Payment"
+          : totalPayments <= 1
+            ? "Full Payment"
+            : `Payment ${paymentLink.sequence} of ${totalPayments}`;
+        amountDue = paymentLink.amount;
+
+        if (method && plan) {
+          const [qr] = await db
+            .select()
+            .from(paymentMethodQrs)
+            .where(
+              and(
+                eq(paymentMethodQrs.paymentMethodId, method.id),
+                eq(paymentMethodQrs.tuitionPlanId, plan.id),
+                eq(paymentMethodQrs.kind, paymentLink.kind),
+                eq(paymentMethodQrs.sequence, paymentLink.sequence),
+              ),
+            )
+            .limit(1);
+
+          if (qr) {
+            amountDue = qr.amount > 0 ? qr.amount : paymentLink.amount;
+            displayQrs.push({
+              id: qr.id,
+              label: stageLabel,
+              amount: amountDue,
+              src: `/api/enrollment/pay/${activeReferenceId}/qr`,
+            });
+          } else if (method.qrCodeKey) {
+            displayQrs.push({
+              label: stageLabel,
+              amount: amountDue,
+              src: `/api/enrollment/pay/${activeReferenceId}/qr`,
+            });
+          }
+        }
+      } else {
+        amountDue = enrollment.tuitionRate;
+        if (method) {
+          const qrRows = await db
+            .select()
+            .from(paymentMethodQrs)
+            .where(eq(paymentMethodQrs.paymentMethodId, method.id))
+            .orderBy(asc(paymentMethodQrs.sequence), asc(paymentMethodQrs.id));
+
+          const isInstallmentPlan = (plan?.numberOfPayments ?? 1) > 1;
+          const dpQr = isInstallmentPlan && plan
+            ? qrRows.find((qr) => qr.kind === "down_payment" && qr.tuitionPlanId === plan.id)
+            : undefined;
+          const planQrs = plan
+            ? qrRows.filter((qr) => qr.kind === "installment" && qr.tuitionPlanId === plan.id)
+            : [];
+
+          if (dpQr) {
+            displayQrs.push({
+              id: dpQr.id,
+              label: "Down Payment",
+              amount: dpQr.amount,
+              src: `/api/enrollment/pay/${enrollment.uuid}/qr?qrId=${dpQr.id}`,
+            });
+          }
+
+          const totalInstallments = plan?.numberOfPayments ?? planQrs.length;
+          for (const qr of planQrs) {
+            displayQrs.push({
+              id: qr.id,
+              label: isInstallmentPlan
+                ? `Payment ${qr.sequence} of ${totalInstallments}`
+                : "Full Payment",
+              amount: qr.amount,
+              src: `/api/enrollment/pay/${enrollment.uuid}/qr?qrId=${qr.id}`,
+            });
+          }
+
+          if (displayQrs.length === 0 && method.qrCodeKey) {
+            displayQrs.push({
+              label: "Tuition Payment",
+              amount: enrollment.tuitionRate,
+              src: `/api/enrollment/pay/${enrollment.uuid}/qr`,
+            });
+          }
+        }
+      }
     }
   } catch {
     databaseError = true;
@@ -87,7 +248,7 @@ export default async function EnrollmentPayPage({
     );
   }
 
-  if (!enrollment || enrollment.isFullyPaid) {
+  if (!enrollment || enrollment.isFullyPaid || isLinkPaid) {
     notFound();
   }
 
@@ -110,7 +271,7 @@ export default async function EnrollmentPayPage({
                 Academia de Español Rico
               </p>
               <h1 className="mt-1 font-heading text-2xl font-bold leading-tight text-red-800 sm:text-3xl">
-                Complete Your Tuition Payment
+                {stageLabel ? `Complete Your ${stageLabel}` : "Complete Your Tuition Payment"}
               </h1>
             </div>
             <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-800">
@@ -119,7 +280,7 @@ export default async function EnrollmentPayPage({
             </span>
           </div>
           <p className="text-sm text-slate-600">
-            Hi <span className="font-semibold text-blue-950">{firstName}</span>, follow the steps below to settle your tuition and confirm your slot.
+            Hi <span className="font-semibold text-blue-950">{firstName}</span>, follow the steps below to settle your {stageLabel ? stageLabel.toLowerCase() : "tuition"} and confirm your slot.
           </p>
         </header>
 
@@ -128,10 +289,10 @@ export default async function EnrollmentPayPage({
           <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Amount Due ({enrollment.tuitionPlan})
+                {stageLabel ? `${stageLabel} Due` : `Total Tuition (${enrollment.tuitionPlan})`}
               </p>
               <p className="mt-1 font-heading text-3xl font-bold tracking-tight text-blue-950">
-                {formatTuitionRate(enrollment.tuitionRate)}
+                {formatTuitionRate(amountDue)}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
@@ -146,13 +307,13 @@ export default async function EnrollmentPayPage({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-bold uppercase tracking-wider text-red-800">
-                  Your Enrollment Reference Number (Required for Verification)
+                  Your Payment Reference Number (Required for Verification)
                 </p>
                 <p className="mt-1.5 break-all font-mono text-sm font-bold text-blue-950 sm:text-base">
-                  {enrollment.uuid}
+                  {activeReferenceId}
                 </p>
               </div>
-              <CopyReferenceButton referenceId={enrollment.uuid} />
+              <CopyReferenceButton referenceId={activeReferenceId} />
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-700">
               Keep this reference number handy—you will need to include it when replying to your acknowledgment email so our admin team can verify your payment.
@@ -160,8 +321,8 @@ export default async function EnrollmentPayPage({
           </div>
         </section>
 
-        {/* QR Code & Summary Grid */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        {/* QR Codes & Summary Grid */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
           <section className="rounded-xl border border-slate-300 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center gap-2 border-b border-slate-200 pb-3.5">
               <QrCode className="size-4 text-red-800" aria-hidden="true" />
@@ -170,21 +331,40 @@ export default async function EnrollmentPayPage({
               </h2>
             </div>
 
-            {hasQrCode ? (
-              <div className="mt-5 flex flex-col items-center text-center">
-                <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/enrollment/pay/${enrollment.uuid}/qr`}
-                    alt={`${enrollment.paymentMethod} payment QR code`}
-                    className="size-60 object-contain sm:size-64"
-                  />
-                </div>
-                <PaymentQrActions
-                  referenceId={enrollment.uuid}
-                  paymentMethod={enrollment.paymentMethod}
-                />
-                <p className="mt-4 max-w-sm text-xs leading-relaxed text-slate-600">
+            {displayQrs.length > 0 ? (
+              <div className="mt-5 space-y-5">
+                {displayQrs.map((qr, index) => (
+                  <div
+                    key={qr.id ?? index}
+                    className="flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-center"
+                  >
+                    <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+                      <span className="font-heading text-sm font-bold text-blue-950">
+                        {qr.label}
+                      </span>
+                      {qr.amount !== null && qr.amount > 0 && (
+                        <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-bold text-red-800">
+                          {formatTuitionRate(qr.amount)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={qr.src}
+                        alt={`${enrollment.paymentMethod} ${qr.label} QR code`}
+                        className="size-56 object-contain sm:size-60"
+                      />
+                    </div>
+                    <PaymentQrActions
+                      referenceId={activeReferenceId}
+                      paymentMethod={enrollment.paymentMethod}
+                      qrId={stageLabel ? undefined : qr.id}
+                      label={qr.label}
+                    />
+                  </div>
+                ))}
+                <p className="text-center text-xs leading-relaxed text-slate-600">
                   Scan this QR code using your <span className="font-semibold text-slate-800">{enrollment.paymentMethod}</span> app, or download/view full to upload from your gallery.
                 </p>
               </div>
@@ -228,7 +408,9 @@ export default async function EnrollmentPayPage({
                   <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Tuition Plan
                   </dt>
-                  <dd className="mt-0.5 text-sm font-medium text-slate-800">{enrollment.tuitionPlan}</dd>
+                  <dd className="mt-0.5 text-sm font-medium text-slate-800">
+                    {enrollment.tuitionPlan} ({formatTuitionRate(enrollment.tuitionRate)})
+                  </dd>
                 </div>
               </dl>
             </section>
@@ -243,11 +425,11 @@ export default async function EnrollmentPayPage({
                     2. Send Your Receipt
                   </h2>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
-                    Reply to your <span className="font-semibold text-blue-950">enrollment acknowledgment email</span> with:
+                    Reply to your <span className="font-semibold text-blue-950">enrollment email</span> with:
                   </p>
                   <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-700">
                     <li>A screenshot of your payment receipt</li>
-                    <li>Your <span className="font-semibold text-red-800">Enrollment Reference Number</span> shown above</li>
+                    <li>Your <span className="font-semibold text-red-800">Payment Reference Number</span> shown above</li>
                   </ul>
                 </div>
               </div>

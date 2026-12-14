@@ -10,10 +10,13 @@ export type EnrollmentTuitionPlanSetting = {
   name: string;
   rate: number;
   numberOfPayments: number;
+  downPayment: number;
   featured: boolean;
   active: boolean;
   sortOrder: number;
 };
+
+export type PublicTuitionPlanSetting = Omit<EnrollmentTuitionPlanSetting, "downPayment">;
 
 export type EnrollmentScheduleSetting = {
   id: number;

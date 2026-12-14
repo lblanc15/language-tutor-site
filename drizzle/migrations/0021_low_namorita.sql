@@ -1,0 +1,1 @@
+ALTER TABLE `enrollment_tuition_plans` ADD `down_payment` integer DEFAULT 0 NOT NULL;

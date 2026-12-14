@@ -1,10 +1,15 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { render } from "@react-email/render";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { EnrollmentPaymentEmail } from "@/app/email-templates/plunk";
 import { parseJsonBody } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
-import { enrollmentRequests } from "@/lib/db/schema";
+import {
+  enrollmentPaymentLinks,
+  enrollmentRequests,
+  enrollmentTuitionPlans,
+} from "@/lib/db/schema";
 import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
@@ -52,36 +57,66 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The selected payment method is not available." }, { status: 400 });
     }
 
+    const [planRow] = await db
+      .select({
+        numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
+        downPayment: enrollmentTuitionPlans.downPayment,
+      })
+      .from(enrollmentTuitionPlans)
+      .where(eq(enrollmentTuitionPlans.id, selectedPlan.id))
+      .limit(1);
+
+    const isInstallment = (planRow?.numberOfPayments ?? selectedPlan.numberOfPayments) > 1;
+    const initialKind = isInstallment ? "down_payment" : "installment";
+    const initialAmount = isInstallment ? (planRow?.downPayment ?? 0) : selectedPlan.rate;
+    const paymentStageLabel = isInstallment ? "Down Payment" : "Full Payment";
+
     const uuid = crypto.randomUUID();
-    await db.insert(enrollmentRequests).values({
-      uuid,
-      fullName: values.fullName,
-      email: values.email,
-      mobile: values.mobile,
-      viberWhatsapp: values.contactMethod === "Viber / WhatsApp" && values.hasDifferentViberWhatsapp
-        ? nullableText(values.viberWhatsapp)
-        : null,
-      country: values.country,
-      province: values.province,
-      cityMunicipality: values.cityMunicipality,
-      facebook: values.facebook,
-      currentStatus: values.currentStatus,
-      otherStatusDetails: nullableText(values.otherStatusDetails),
-      occupation: nullableText(values.occupation),
-      course: nullableText(values.course),
-      proficiency: values.proficiency,
-      learningGoal: values.learningGoal,
-      studiedSpanish: values.studiedSpanish === "yes",
-      studyDetails: nullableText(values.studyDetails),
-      schedule: values.schedule,
-      tuitionPlan: values.tuitionPlan,
-      tuitionRate: selectedPlan.rate,
-      paymentMethod: values.paymentMethod,
-      leadSource: values.leadSource,
-      contactMethod: values.contactMethod,
-      notes: nullableText(values.notes),
-      batchId: values.batchId,
-    });
+    const [insertedRequest] = await db
+      .insert(enrollmentRequests)
+      .values({
+        uuid,
+        fullName: values.fullName,
+        email: values.email,
+        mobile: values.mobile,
+        viberWhatsapp: values.contactMethod === "Viber / WhatsApp" && values.hasDifferentViberWhatsapp
+          ? nullableText(values.viberWhatsapp)
+          : null,
+        country: values.country,
+        province: values.province,
+        cityMunicipality: values.cityMunicipality,
+        facebook: values.facebook,
+        currentStatus: values.currentStatus,
+        otherStatusDetails: nullableText(values.otherStatusDetails),
+        occupation: nullableText(values.occupation),
+        course: nullableText(values.course),
+        proficiency: values.proficiency,
+        learningGoal: values.learningGoal,
+        studiedSpanish: values.studiedSpanish === "yes",
+        studyDetails: nullableText(values.studyDetails),
+        schedule: values.schedule,
+        tuitionPlan: values.tuitionPlan,
+        tuitionRate: selectedPlan.rate,
+        paymentMethod: values.paymentMethod,
+        leadSource: values.leadSource,
+        contactMethod: values.contactMethod,
+        notes: nullableText(values.notes),
+        batchId: values.batchId,
+      })
+      .returning({ id: enrollmentRequests.id });
+
+    const paymentReferenceId = crypto.randomUUID();
+    const [insertedLink] = await db
+      .insert(enrollmentPaymentLinks)
+      .values({
+        enrollmentRequestId: insertedRequest.id,
+        referenceId: paymentReferenceId,
+        kind: initialKind,
+        sequence: 1,
+        amount: initialAmount,
+        emailSentAt: null,
+      })
+      .returning({ id: enrollmentPaymentLinks.id });
 
     const { env } = await getCloudflareContext({ async: true });
     const emailNotificationsEnabled =
@@ -97,23 +132,24 @@ export async function POST(request: Request) {
       }
 
       const firstName = values.fullName.trim().split(/\s+/)[0] || "Student";
-      const paymentUrl = new URL(`/enrollment/pay/${uuid}`, request.url).toString();
+      const paymentUrl = new URL(`/enrollment/pay/${paymentReferenceId}`, request.url).toString();
       const paymentEmailHtml = await render(
         EnrollmentPaymentEmail({
           firstName,
-          referenceId: uuid,
+          referenceId: paymentReferenceId,
           batchName: settings.currentBatch.name,
           schedule: values.schedule,
           tuitionPlan: values.tuitionPlan,
-          tuitionRateFormatted: formatTuitionRate(selectedPlan.rate),
+          tuitionRateFormatted: formatTuitionRate(initialAmount),
           paymentMethod: values.paymentMethod,
           paymentUrl,
+          paymentStageLabel,
         }),
       );
 
       const sent = await sendPlunkEmail(emailConfig.apiKey, {
         to: values.email,
-        subject: `Complete Your Tuition Payment (${settings.currentBatch.name}) | Academia de Español Rico`,
+        subject: `Complete Your ${paymentStageLabel} (${settings.currentBatch.name}) | Academia de Español Rico`,
         body: paymentEmailHtml,
         reply: emailConfig.adminEmail,
       });
@@ -124,6 +160,11 @@ export async function POST(request: Request) {
           { status: 502 },
         );
       }
+
+      await db
+        .update(enrollmentPaymentLinks)
+        .set({ emailSentAt: new Date() })
+        .where(eq(enrollmentPaymentLinks.id, insertedLink.id));
     }
 
     return NextResponse.json({ success: true, uuid }, { status: 201 });

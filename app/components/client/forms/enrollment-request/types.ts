@@ -10,7 +10,7 @@ import type {
   EnrollmentOptionSetting,
   EnrollmentPaymentMethodOption,
   EnrollmentScheduleSetting,
-  EnrollmentTuitionPlanSetting,
+  PublicTuitionPlanSetting,
 } from "@/lib/settings/enrollment-types";
 
 export type LocationDivision = {
@@ -23,7 +23,7 @@ export type LocationSettlement = {
   name: string;
 };
 
-export type TuitionPlanSetting = EnrollmentTuitionPlanSetting;
+export type TuitionPlanSetting = PublicTuitionPlanSetting;
 export type ScheduleSetting = EnrollmentScheduleSetting;
 export type { EnrollmentBatchSetting, EnrollmentOptionSetting, EnrollmentPaymentMethodOption };
 

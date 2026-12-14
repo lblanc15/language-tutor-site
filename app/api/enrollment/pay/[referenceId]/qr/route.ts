@@ -1,8 +1,18 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { enrollmentRequests, paymentMethods } from "@/lib/db/schema";
+import {
+  enrollmentPaymentLinks,
+  enrollmentRequests,
+  enrollmentTuitionPlans,
+  paymentMethodQrs,
+  paymentMethods,
+} from "@/lib/db/schema";
+import {
+  getExpectedPaymentStageKeys,
+  hasUnpaidPreviousStage,
+} from "@/lib/enrollment/payment-links";
 import { getBucket } from "@/lib/r2";
 
 const MIME_EXTENSIONS: Record<string, string> = {
@@ -21,39 +31,142 @@ export async function GET(
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
+  const url = new URL(request.url);
+  const rawQrId = url.searchParams.get("qrId");
+  const qrId = rawQrId ? Number(rawQrId) : null;
+
   try {
     const db = await getDb();
-    const [enrollment] = await db
-      .select({
-        isFullyPaid: enrollmentRequests.isFullyPaid,
-        paymentMethod: enrollmentRequests.paymentMethod,
-      })
-      .from(enrollmentRequests)
-      .where(eq(enrollmentRequests.uuid, parsedUuid.data))
+
+    const [paymentLink] = await db
+      .select()
+      .from(enrollmentPaymentLinks)
+      .where(eq(enrollmentPaymentLinks.referenceId, parsedUuid.data))
       .limit(1);
 
-    if (!enrollment || enrollment.isFullyPaid) {
+    const [enrollment] = paymentLink
+      ? await db
+          .select({
+            isFullyPaid: enrollmentRequests.isFullyPaid,
+            paymentMethod: enrollmentRequests.paymentMethod,
+            tuitionPlan: enrollmentRequests.tuitionPlan,
+          })
+          .from(enrollmentRequests)
+          .where(eq(enrollmentRequests.id, paymentLink.enrollmentRequestId))
+          .limit(1)
+      : await db
+          .select({
+            isFullyPaid: enrollmentRequests.isFullyPaid,
+            paymentMethod: enrollmentRequests.paymentMethod,
+            tuitionPlan: enrollmentRequests.tuitionPlan,
+          })
+          .from(enrollmentRequests)
+          .where(eq(enrollmentRequests.uuid, parsedUuid.data))
+          .limit(1);
+
+    if (!enrollment || enrollment.isFullyPaid || paymentLink?.isPaid) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
     const [method] = await db
-      .select({ qrCodeKey: paymentMethods.qrCodeKey })
+      .select({
+        id: paymentMethods.id,
+        qrCodeKey: paymentMethods.qrCodeKey,
+      })
       .from(paymentMethods)
       .where(eq(paymentMethods.name, enrollment.paymentMethod))
       .limit(1);
 
-    if (!method?.qrCodeKey) {
+    if (!method) {
+      return NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+
+    let qrCodeKey: string | null = null;
+    if (paymentLink) {
+      const [plan, allLinks] = await Promise.all([
+        db
+          .select({
+            id: enrollmentTuitionPlans.id,
+            numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
+          })
+          .from(enrollmentTuitionPlans)
+          .where(eq(enrollmentTuitionPlans.name, enrollment.tuitionPlan))
+          .limit(1),
+        db
+          .select({
+            kind: enrollmentPaymentLinks.kind,
+            sequence: enrollmentPaymentLinks.sequence,
+            isPaid: enrollmentPaymentLinks.isPaid,
+          })
+          .from(enrollmentPaymentLinks)
+          .where(eq(enrollmentPaymentLinks.enrollmentRequestId, paymentLink.enrollmentRequestId)),
+      ]);
+
+      const expectedKeys = getExpectedPaymentStageKeys(plan[0]?.numberOfPayments ?? 1);
+      if (hasUnpaidPreviousStage(expectedKeys, allLinks, paymentLink.kind, paymentLink.sequence)) {
+        return NextResponse.json({ error: "Not found." }, { status: 404 });
+      }
+
+      if (plan[0]) {
+        const [qr] = await db
+          .select({ qrCodeKey: paymentMethodQrs.qrCodeKey })
+          .from(paymentMethodQrs)
+          .where(
+            and(
+              eq(paymentMethodQrs.paymentMethodId, method.id),
+              eq(paymentMethodQrs.tuitionPlanId, plan[0].id),
+              eq(paymentMethodQrs.kind, paymentLink.kind),
+              eq(paymentMethodQrs.sequence, paymentLink.sequence),
+            ),
+          )
+          .limit(1);
+        qrCodeKey = qr?.qrCodeKey ?? null;
+      }
+      if (!qrCodeKey && method.qrCodeKey) {
+        qrCodeKey = method.qrCodeKey;
+      }
+    } else if (qrId && Number.isInteger(qrId) && qrId > 0) {
+      const [qr] = await db
+        .select({
+          qrCodeKey: paymentMethodQrs.qrCodeKey,
+          kind: paymentMethodQrs.kind,
+          tuitionPlanId: paymentMethodQrs.tuitionPlanId,
+        })
+        .from(paymentMethodQrs)
+        .where(
+          and(
+            eq(paymentMethodQrs.id, qrId),
+            eq(paymentMethodQrs.paymentMethodId, method.id),
+          ),
+        )
+        .limit(1);
+
+      if (qr) {
+        const [plan] = await db
+          .select({ id: enrollmentTuitionPlans.id })
+          .from(enrollmentTuitionPlans)
+          .where(eq(enrollmentTuitionPlans.name, enrollment.tuitionPlan))
+          .limit(1);
+        if (plan && plan.id === qr.tuitionPlanId) {
+          qrCodeKey = qr.qrCodeKey;
+        }
+      }
+    } else {
+      qrCodeKey = method.qrCodeKey;
+    }
+
+    if (!qrCodeKey) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
     const bucket = await getBucket();
-    const object = await bucket.get(method.qrCodeKey);
+    const object = await bucket.get(qrCodeKey);
     if (!object) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
     const contentType = object.httpMetadata?.contentType ?? "application/octet-stream";
-    const isDownload = new URL(request.url).searchParams.get("download") === "1";
+    const isDownload = url.searchParams.get("download") === "1";
     const ext = MIME_EXTENSIONS[contentType] ?? "png";
     const safeMethod = enrollment.paymentMethod
       .toLowerCase()

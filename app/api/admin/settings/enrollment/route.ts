@@ -1,3 +1,4 @@
+import { eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminJson } from "@/lib/api/admin";
@@ -14,6 +15,7 @@ const tuitionPlanSchema = z.object({
   name: z.string().trim().min(1).max(100),
   rate: z.number().int().positive(),
   numberOfPayments: z.number().int().min(1).max(12),
+  downPayment: z.number().int().min(0).max(1_000_000).default(0),
   featured: z.boolean().default(false),
   active: z.boolean(),
   sortOrder: z.number().int().min(0),
@@ -70,24 +72,52 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
+    const existingPlans = await db.select({ id: enrollmentTuitionPlans.id }).from(enrollmentTuitionPlans);
+    const existingPlanIds = new Set(existingPlans.map((plan) => plan.id));
+
+    const keptPlanIds = new Set(
+      parsed.data.tuitionPlans
+        .map((plan) => plan.id)
+        .filter((id): id is number => typeof id === "number" && existingPlanIds.has(id)),
+    );
+    const removedPlanIds = [...existingPlanIds].filter((id) => !keptPlanIds.has(id));
+
+    const planStatements = [
+      ...(removedPlanIds.length > 0
+        ? [db.delete(enrollmentTuitionPlans).where(inArray(enrollmentTuitionPlans.id, removedPlanIds))]
+        : []),
+      ...parsed.data.tuitionPlans.map((plan) => {
+        const downPayment = plan.numberOfPayments > 1 ? plan.downPayment : 0;
+        if (typeof plan.id === "number" && existingPlanIds.has(plan.id)) {
+          return db
+            .update(enrollmentTuitionPlans)
+            .set({
+              name: plan.name,
+              rate: plan.rate,
+              numberOfPayments: plan.numberOfPayments,
+              downPayment,
+              featured: plan.featured,
+              active: plan.active,
+              sortOrder: plan.sortOrder,
+            })
+            .where(eq(enrollmentTuitionPlans.id, plan.id));
+        }
+        return db.insert(enrollmentTuitionPlans).values({
+          name: plan.name,
+          rate: plan.rate,
+          numberOfPayments: plan.numberOfPayments,
+          downPayment,
+          featured: plan.featured,
+          active: plan.active,
+          sortOrder: plan.sortOrder,
+        });
+      }),
+    ];
+
     const statements = [
-      db.delete(enrollmentTuitionPlans),
+      ...planStatements,
       db.delete(enrollmentProficiencyOptions),
       db.delete(enrollmentLearningReasons),
-      ...(parsed.data.tuitionPlans.length > 0
-        ? [
-            db.insert(enrollmentTuitionPlans).values(
-              parsed.data.tuitionPlans.map((plan) => ({
-                name: plan.name,
-                rate: plan.rate,
-                numberOfPayments: plan.numberOfPayments,
-                featured: plan.featured,
-                active: plan.active,
-                sortOrder: plan.sortOrder,
-              })),
-            ),
-          ]
-        : []),
       ...(parsed.data.proficiencyLevels.length > 0
         ? [
             db.insert(enrollmentProficiencyOptions).values(
