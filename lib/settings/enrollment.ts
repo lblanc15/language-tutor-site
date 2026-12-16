@@ -11,6 +11,7 @@ import {
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
+import { parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
 import { getActivePaymentMethods } from "@/lib/settings/payment-methods";
 import type {
   EnrollmentOptionSetting,
@@ -67,6 +68,7 @@ export async function getEnrollmentSettings() {
       rate: plan.rate,
       numberOfPayments: plan.numberOfPayments,
       downPayment: plan.numberOfPayments > 1 ? plan.downPayment : 0,
+      installmentDueSessions: parseInstallmentDueSessions(plan.installmentDueSessions, plan.numberOfPayments),
       featured: plan.featured,
       active: plan.active,
       sortOrder: plan.sortOrder,
@@ -95,9 +97,12 @@ export async function getEnrollmentSettings() {
     batches: batches.map((batch) => ({
       id: batch.id,
       name: batch.name,
+      startDate: batch.startDate ?? "",
       active: batch.active,
     })),
-    currentBatch: activeBatch ? { id: activeBatch.id, name: activeBatch.name } : null,
+    currentBatch: activeBatch
+      ? { id: activeBatch.id, name: activeBatch.name, startDate: activeBatch.startDate ?? "" }
+      : null,
   };
 }
 

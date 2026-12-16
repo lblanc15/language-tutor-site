@@ -164,6 +164,7 @@ export function EnrollmentSettingsForm({
   const [paymentMethodDialogTarget, setPaymentMethodDialogTarget] = useState<PaymentMethodSetting | null>(null);
   const [paymentMethodDialogError, setPaymentMethodDialogError] = useState("");
   const [newBatchName, setNewBatchName] = useState("");
+  const [newBatchStartDate, setNewBatchStartDate] = useState("");
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [batchDialogMode, setBatchDialogMode] = useState<"add" | "edit">("add");
   const [batchDialogTarget, setBatchDialogTarget] = useState<EnrollmentBatch | null>(null);
@@ -242,6 +243,7 @@ export function EnrollmentSettingsForm({
     setBatchDialogMode(mode);
     setBatchDialogTarget(batch ?? null);
     setNewBatchName(batch?.name ?? "");
+    setNewBatchStartDate(batch?.startDate ?? "");
     setBatchDialogError("");
     setBatchDialogOpen(true);
   };
@@ -383,6 +385,11 @@ export function EnrollmentSettingsForm({
       setBatchDialogError("Batch names must be 100 characters or fewer.");
       return;
     }
+    const startDate = newBatchStartDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+      setBatchDialogError("Select a batch start date before saving.");
+      return;
+    }
     if (batchDialogMode === "edit" && !batchDialogTarget) {
       setBatchDialogError("Select a batch to edit.");
       return;
@@ -392,21 +399,44 @@ export function EnrollmentSettingsForm({
       url: "/api/admin/settings/enrollment/batch",
       method: batchDialogMode === "edit" ? "PATCH" : "POST",
       payload: batchDialogMode === "edit"
-        ? { action: "rename", batchId: batchDialogTarget?.id, name }
-        : { name },
+        ? { action: "rename", batchId: batchDialogTarget?.id, name, startDate }
+        : { name, startDate },
       actionKey: `batch-${batchDialogMode}`,
       toastId: "enrollment-batch-save",
       fallbackError: `Unable to ${batchDialogMode} the batch.`,
       networkError: `Unable to ${batchDialogMode} the batch. Please try again.`,
-      successMessage: batchDialogMode === "edit" ? "Batch name updated." : "Batch added successfully.",
+      successMessage: batchDialogMode === "edit" ? "Batch updated." : "Batch added successfully.",
       errorTarget: "batch",
       validateResponse: (result) => Boolean(result?.batches),
       onSuccess: (result) => {
         setBatches(result.batches!);
         setNewBatchName("");
+        setNewBatchStartDate("");
         setBatchDialogError("");
         setBatchDialogOpen(false);
         setBatchDialogTarget(null);
+      },
+    });
+  };
+
+  const saveBatchStartDate = (batchId: number, startDate: string) => {
+    const trimmed = startDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      toast.error("Select a batch start date before saving.", { id: "enrollment-batch-start-date" });
+      return Promise.resolve(false);
+    }
+    return runMutation<{ error?: string; batches?: EnrollmentBatch[] }>({
+      url: "/api/admin/settings/enrollment/batch",
+      method: "PATCH",
+      payload: { action: "set-start-date", batchId, startDate: trimmed },
+      actionKey: "batch-start-date",
+      toastId: "enrollment-batch-start-date",
+      fallbackError: "Unable to save the batch start date.",
+      networkError: "Unable to save the batch start date. Please try again.",
+      successMessage: "Batch start date updated.",
+      validateResponse: (result) => Boolean(result?.batches),
+      onSuccess: (result) => {
+        setBatches(result.batches!);
       },
     });
   };
@@ -589,7 +619,7 @@ export function EnrollmentSettingsForm({
       dispatch({ type: "open-editor", item: {
         type: "plan",
         isNew: true,
-        value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, downPayment: 0, featured: false, active: true, sortOrder: tuitionPlans.length },
+        value: { id: Date.now(), name: "", rate: 0, numberOfPayments: 1, downPayment: 0, installmentDueSessions: [], featured: false, active: true, sortOrder: tuitionPlans.length },
       } });
     } else if (selectedSection === "schedules") {
       dispatch({ type: "open-editor", item: {
@@ -804,8 +834,18 @@ export function EnrollmentSettingsForm({
         dispatch({ type: "editor-error", error: "Down payment must be between 0 and the tuition rate." });
         return;
       }
+      const installmentDueSessions = editingItem.value.numberOfPayments > 1
+        ? Array.from({ length: editingItem.value.numberOfPayments }, (_, idx) => {
+            const val = editingItem.value.installmentDueSessions[idx];
+            return typeof val === "number" && val > 0 ? val : null;
+          })
+        : [];
+      if (installmentDueSessions.some((val) => val !== null && (!Number.isInteger(val) || val < 1 || val > 200))) {
+        dispatch({ type: "editor-error", error: "Installment due sessions must be whole numbers between 1 and 200." });
+        return;
+      }
 
-      const item = { ...editingItem.value, name: trimmedName, downPayment };
+      const item = { ...editingItem.value, name: trimmedName, downPayment, installmentDueSessions };
       await persistSettings({
         tuitionPlans: editingItem.isNew
           ? [...tuitionPlans, item]
@@ -966,6 +1006,7 @@ export function EnrollmentSettingsForm({
                 {selectedSection === "schedules" && (
                   <SchedulesSettingsSection
                     schedules={schedules}
+                    activeBatch={batches.find((batch) => batch.active) ?? null}
                     saving={saving}
                     savingAction={savingAction}
                     onEdit={(schedule) => dispatch({ type: "open-editor", item: { type: "schedule", isNew: false, value: { ...schedule, dayIds: [...schedule.dayIds] } } })}
@@ -975,6 +1016,7 @@ export function EnrollmentSettingsForm({
                       if (schedule) openDeleteDialog({ type: "schedule", id });
                     }}
                     onReorder={(sourceId, targetId) => reorderSettings("schedules", sourceId, targetId)}
+                    onSaveBatchStartDate={(batchId, startDate) => void saveBatchStartDate(batchId, startDate)}
                   />
                 )}
 
@@ -1054,10 +1096,15 @@ export function EnrollmentSettingsForm({
         open={batchDialogOpen}
         mode={batchDialogMode}
         name={newBatchName}
+        startDate={newBatchStartDate}
         error={batchDialogError}
         saving={saving}
         onNameChange={(name) => {
           setNewBatchName(name);
+          setBatchDialogError("");
+        }}
+        onStartDateChange={(startDate) => {
+          setNewBatchStartDate(startDate);
           setBatchDialogError("");
         }}
         onClose={() => {

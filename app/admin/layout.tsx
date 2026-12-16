@@ -27,7 +27,7 @@ export default async function AdminLayout({
   return (
     <main className="min-h-screen bg-slate-50/50 font-body text-sm text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <Link className="flex items-center gap-3" href="/">
             <Image
               alt="Academia de Español Rico logo"
@@ -48,7 +48,7 @@ export default async function AdminLayout({
         </div>
         <AdminNav />
       </header>
-      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {children}
       </section>
     </main>

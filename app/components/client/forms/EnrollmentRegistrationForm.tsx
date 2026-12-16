@@ -24,6 +24,7 @@ import { isRecord, readJsonResponse } from "@/lib/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, Check, LoaderCircle, Send } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { useEffect, useState } from "react";
 import { ContactNotesSection } from "./enrollment-request/ContactNotesSection";
@@ -32,6 +33,7 @@ import { ScheduleTuitionSection } from "./enrollment-request/ScheduleTuitionSect
 import { SpanishBackgroundSection } from "./enrollment-request/SpanishBackgroundSection";
 import { StudentDetailsSection } from "./enrollment-request/StudentDetailsSection";
 import type {
+  EnrollmentBatchSetting,
   EnrollmentOptionSetting,
   EnrollmentPaymentMethodOption,
   EnrollmentSettingsState,
@@ -47,6 +49,7 @@ type SubmissionState = {
 };
 
 export const EnrollmentRegistrationForm = () => {
+  const router = useRouter();
   const [submission, setSubmission] = useState<SubmissionState>({
     error: "",
     succeeded: false,
@@ -166,7 +169,7 @@ export const EnrollmentRegistrationForm = () => {
           proficiencyLevels?: EnrollmentOptionSetting[];
           learningReasons?: EnrollmentOptionSetting[];
           paymentMethods?: EnrollmentPaymentMethodOption[];
-          currentBatch?: { id: number; name: string } | null;
+          currentBatch?: EnrollmentBatchSetting | null;
         }>(response);
         if (!payload) {
           throw new Error("Enrollment options could not be loaded. Please try again later.");
@@ -559,6 +562,17 @@ export const EnrollmentRegistrationForm = () => {
             <div className="flex flex-col-reverse items-start justify-between gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center">
               <div className="min-w-0">
                 <p className="text-[10px] text-slate-500">Fields marked with <span className="text-red-700">*</span> are required.</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  By submitting this request, you agree to our{" "}
+                  <Link href="/terms" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
+                    Terms &amp; Conditions
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/privacy" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
                 {isSubmitted && submitErrors.length > 0 && (
                   <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-relaxed text-red-800">
                     Please complete: {submitErrors.join(", ")}.
@@ -586,7 +600,12 @@ export const EnrollmentRegistrationForm = () => {
       </div>
       <Dialog
         open={successDialogOpen}
-        onOpenChange={(open) => setSubmission((current) => ({ ...current, dialogOpen: open }))}
+        onOpenChange={(open) => {
+          setSubmission((current) => ({ ...current, dialogOpen: open }));
+          if (!open) {
+            router.push("/");
+          }
+        }}
       >
         <DialogContent className="border border-emerald-200 bg-white p-6 font-body sm:max-w-md">
           <DialogHeader className="items-center text-center">
@@ -600,13 +619,16 @@ export const EnrollmentRegistrationForm = () => {
               Thank you, {values.fullName}. Your enrollment request has been received. An email containing your payment instructions and secure QR payment link will arrive at <span className="font-semibold text-blue-950">{values.email}</span> shortly. Please check your inbox (and spam folder) to complete your payment.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="mt-2">
+          <DialogFooter className="mt-2 sm:justify-center">
             <Button
               type="button"
-              onClick={() => setSubmission((current) => ({ ...current, dialogOpen: false }))}
+              onClick={() => {
+                setSubmission((current) => ({ ...current, dialogOpen: false }));
+                router.push("/");
+              }}
               className="bg-red-800 text-white hover:bg-red-700"
             >
-              Done
+              Back to home
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -32,7 +32,7 @@ export type EnrollmentSettingsAction =
   | { type: "open-editor"; item: EditingItem }
   | { type: "close-editor" }
   | { type: "editor-error"; error: string }
-  | { type: "update-plan-editor"; patch: Partial<Pick<TuitionPlan, "name" | "rate" | "numberOfPayments" | "downPayment">> }
+  | { type: "update-plan-editor"; patch: Partial<Pick<TuitionPlan, "name" | "rate" | "numberOfPayments" | "downPayment" | "installmentDueSessions">> }
   | { type: "update-schedule-editor"; patch: Partial<Pick<Schedule, "name" | "dayIds" | "startTime" | "endTime">> }
   | { type: "update-option-editor"; patch: Partial<Pick<ChoiceOption, "name">> }
   | { type: "sort-settings"; settings: EnrollmentSettingsData }

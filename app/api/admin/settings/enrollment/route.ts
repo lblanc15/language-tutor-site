@@ -16,6 +16,7 @@ const tuitionPlanSchema = z.object({
   rate: z.number().int().positive(),
   numberOfPayments: z.number().int().min(1).max(12),
   downPayment: z.number().int().min(0).max(1_000_000).default(0),
+  installmentDueSessions: z.array(z.number().int().min(1).max(200).nullable()).max(12).default([]),
   featured: z.boolean().default(false),
   active: z.boolean(),
   sortOrder: z.number().int().min(0),
@@ -88,6 +89,14 @@ export async function POST(request: Request) {
         : []),
       ...parsed.data.tuitionPlans.map((plan) => {
         const downPayment = plan.numberOfPayments > 1 ? plan.downPayment : 0;
+        const installmentDueSessions = plan.numberOfPayments > 1
+          ? JSON.stringify(
+              Array.from({ length: plan.numberOfPayments }, (_, idx) => {
+                const val = plan.installmentDueSessions[idx];
+                return typeof val === "number" && Number.isInteger(val) && val >= 1 ? val : null;
+              }),
+            )
+          : null;
         if (typeof plan.id === "number" && existingPlanIds.has(plan.id)) {
           return db
             .update(enrollmentTuitionPlans)
@@ -96,6 +105,7 @@ export async function POST(request: Request) {
               rate: plan.rate,
               numberOfPayments: plan.numberOfPayments,
               downPayment,
+              installmentDueSessions,
               featured: plan.featured,
               active: plan.active,
               sortOrder: plan.sortOrder,
@@ -107,6 +117,7 @@ export async function POST(request: Request) {
           rate: plan.rate,
           numberOfPayments: plan.numberOfPayments,
           downPayment,
+          installmentDueSessions,
           featured: plan.featured,
           active: plan.active,
           sortOrder: plan.sortOrder,

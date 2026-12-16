@@ -14,8 +14,10 @@ import {
   paymentMethods,
 } from "@/lib/db/schema";
 import {
+  computeInstallmentAmounts,
   getExpectedPaymentStageKeys,
   hasUnpaidPreviousStage,
+  parseInstallmentDueSessions,
 } from "@/lib/enrollment/payment-links";
 import { formatTuitionRate } from "@/lib/utils";
 import { CopyReferenceButton } from "./CopyReferenceButton";
@@ -37,6 +39,16 @@ type DisplayQr = {
   label: string;
   amount: number | null;
   src: string;
+};
+
+type InstallmentHistoryItem = {
+  key: string;
+  label: string;
+  amount: number;
+  dueSession: number | null;
+  isPaid: boolean;
+  paidAt: Date | null;
+  isCurrent: boolean;
 };
 
 export default async function EnrollmentPayPage({
@@ -66,6 +78,9 @@ export default async function EnrollmentPayPage({
   let activeReferenceId = parsedUuid.data;
   let isLinkPaid = false;
   const displayQrs: DisplayQr[] = [];
+  let installmentHistory: InstallmentHistoryItem[] = [];
+  let totalPaid = 0;
+  let remainingBalance = 0;
   let databaseError = false;
 
   try {
@@ -127,22 +142,63 @@ export default async function EnrollmentPayPage({
         .select({
           id: enrollmentTuitionPlans.id,
           numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
+          downPayment: enrollmentTuitionPlans.downPayment,
+          installmentDueSessions: enrollmentTuitionPlans.installmentDueSessions,
         })
         .from(enrollmentTuitionPlans)
         .where(eq(enrollmentTuitionPlans.name, enrollment.tuitionPlan))
         .limit(1);
 
-      if (paymentLink) {
-        const allLinks = await db
-          .select({
-            kind: enrollmentPaymentLinks.kind,
-            sequence: enrollmentPaymentLinks.sequence,
-            isPaid: enrollmentPaymentLinks.isPaid,
-          })
-          .from(enrollmentPaymentLinks)
-          .where(eq(enrollmentPaymentLinks.enrollmentRequestId, paymentLink.enrollmentRequestId));
+      const allLinks = await db
+        .select({
+          kind: enrollmentPaymentLinks.kind,
+          sequence: enrollmentPaymentLinks.sequence,
+          amount: enrollmentPaymentLinks.amount,
+          isPaid: enrollmentPaymentLinks.isPaid,
+          paidAt: enrollmentPaymentLinks.paidAt,
+        })
+        .from(enrollmentPaymentLinks)
+        .where(eq(enrollmentPaymentLinks.enrollmentRequestId, enrollment.id));
 
-        const totalPayments = plan?.numberOfPayments ?? 1;
+      const totalPayments = plan?.numberOfPayments ?? 1;
+      if (totalPayments > 1) {
+        const downPaymentAmount = plan?.downPayment ?? 0;
+        const dueSessions = parseInstallmentDueSessions(plan?.installmentDueSessions, totalPayments);
+        const installmentAmounts = computeInstallmentAmounts(enrollment.tuitionRate, downPaymentAmount, totalPayments);
+        const linkByKey = new Map(allLinks.map((item) => [`${item.kind}-${item.sequence}`, item]));
+
+        const dpLink = linkByKey.get("down_payment-1");
+        const historyItems: InstallmentHistoryItem[] = [
+          {
+            key: "down_payment-1",
+            label: "Down Payment",
+            amount: dpLink && dpLink.amount > 0 ? dpLink.amount : downPaymentAmount,
+            dueSession: null,
+            isPaid: Boolean(dpLink?.isPaid),
+            paidAt: dpLink?.paidAt ?? null,
+            isCurrent: Boolean(paymentLink && paymentLink.kind === "down_payment" && paymentLink.sequence === 1),
+          },
+        ];
+
+        for (let seq = 1; seq <= totalPayments; seq += 1) {
+          const itemLink = linkByKey.get(`installment-${seq}`);
+          historyItems.push({
+            key: `installment-${seq}`,
+            label: `Payment ${seq} of ${totalPayments}`,
+            amount: itemLink && itemLink.amount > 0 ? itemLink.amount : (installmentAmounts[seq - 1] ?? 0),
+            dueSession: dueSessions[seq - 1] ?? null,
+            isPaid: Boolean(itemLink?.isPaid),
+            paidAt: itemLink?.paidAt ?? null,
+            isCurrent: Boolean(paymentLink && paymentLink.kind === "installment" && paymentLink.sequence === seq),
+          });
+        }
+
+        installmentHistory = historyItems;
+        totalPaid = historyItems.filter((item) => item.isPaid).reduce((sum, item) => sum + item.amount, 0);
+        remainingBalance = Math.max(0, enrollment.tuitionRate - totalPaid);
+      }
+
+      if (paymentLink) {
         const expectedKeys = getExpectedPaymentStageKeys(totalPayments);
         if (hasUnpaidPreviousStage(expectedKeys, allLinks, paymentLink.kind, paymentLink.sequence)) {
           notFound();
@@ -413,6 +469,71 @@ export default async function EnrollmentPayPage({
                   </dd>
                 </div>
               </dl>
+
+              {installmentHistory.length > 0 && (
+                <div className="mt-4 border-t border-slate-200 pt-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Installment Payment History
+                  </p>
+                  <ul className="mt-2.5 space-y-2">
+                    {installmentHistory.map((item) => (
+                      <li
+                        key={item.key}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          item.isCurrent
+                            ? "border-red-200 bg-red-50/60"
+                            : item.isPaid
+                              ? "border-emerald-200 bg-emerald-50/40"
+                              : "border-slate-200 bg-slate-50/50"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-800">{item.label}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {item.isPaid
+                              ? item.paidAt
+                                ? `Paid ${new Date(item.paidAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`
+                                : "Paid"
+                              : item.dueSession !== null
+                                ? `Due on or before Session ${item.dueSession}`
+                                : item.isCurrent
+                                  ? "Current payment due"
+                                  : "Upcoming"}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="font-semibold text-blue-950">
+                            {formatTuitionRate(item.amount)}
+                          </p>
+                          <span
+                            className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              item.isPaid
+                                ? "bg-emerald-100 text-emerald-800"
+                                : item.isCurrent
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-slate-200/80 text-slate-600"
+                            }`}
+                          >
+                            {item.isPaid ? "Paid" : item.isCurrent ? "Due Now" : "Pending"}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-3 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>Total Paid</span>
+                      <span className="font-semibold text-emerald-700">{formatTuitionRate(totalPaid)}</span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-blue-950">
+                      <span className="font-semibold">Remaining Balance</span>
+                      <span className="font-heading text-sm font-bold text-red-800">
+                        {formatTuitionRate(remainingBalance)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className="rounded-xl border border-blue-200 bg-blue-50/70 p-5 shadow-xs sm:p-6">

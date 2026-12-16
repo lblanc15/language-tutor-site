@@ -2,7 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { render } from "@react-email/render";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { EnrollmentPaymentEmail } from "@/app/email-templates/plunk";
+import { EnrollmentAcknowledgmentEmail } from "@/app/email-templates/plunk";
 import { parseJsonBody } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import {
@@ -11,9 +11,10 @@ import {
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
-import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
+import { formatEnrollmentScheduleLabel, formatEnrollmentStartDate } from "@/lib/settings/enrollment-days";
 import { formatTuitionRate } from "@/lib/utils";
 
 function nullableText(value: string) {
@@ -39,8 +40,10 @@ export async function POST(request: Request) {
     if (values.batchId !== settings.currentBatch.id) {
       return NextResponse.json({ error: "The active enrollment batch has changed. Please reload the form." }, { status: 409 });
     }
-    const validScheduleLabels = new Set(settings.schedules.map(formatEnrollmentScheduleLabel));
-    if (!validScheduleLabels.has(values.schedule)) {
+    const selectedSchedule = settings.schedules.find(
+      (schedule) => formatEnrollmentScheduleLabel(schedule) === values.schedule,
+    );
+    if (!selectedSchedule) {
       return NextResponse.json({ error: "The selected class schedule is not available." }, { status: 400 });
     }
     const selectedPlan = settings.tuitionPlans.find((plan) => plan.name === values.tuitionPlan);
@@ -61,15 +64,17 @@ export async function POST(request: Request) {
       .select({
         numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
         downPayment: enrollmentTuitionPlans.downPayment,
+        installmentDueSessions: enrollmentTuitionPlans.installmentDueSessions,
       })
       .from(enrollmentTuitionPlans)
       .where(eq(enrollmentTuitionPlans.id, selectedPlan.id))
       .limit(1);
 
-    const isInstallment = (planRow?.numberOfPayments ?? selectedPlan.numberOfPayments) > 1;
+    const totalPayments = planRow?.numberOfPayments ?? selectedPlan.numberOfPayments;
+    const isInstallment = totalPayments > 1;
     const initialKind = isInstallment ? "down_payment" : "installment";
-    const initialAmount = isInstallment ? (planRow?.downPayment ?? 0) : selectedPlan.rate;
-    const paymentStageLabel = isInstallment ? "Down Payment" : "Full Payment";
+    const downPaymentAmount = planRow?.downPayment ?? 0;
+    const initialAmount = isInstallment ? downPaymentAmount : selectedPlan.rate;
 
     const uuid = crypto.randomUUID();
     const [insertedRequest] = await db
@@ -133,24 +138,41 @@ export async function POST(request: Request) {
 
       const firstName = values.fullName.trim().split(/\s+/)[0] || "Student";
       const paymentUrl = new URL(`/enrollment/pay/${paymentReferenceId}`, request.url).toString();
-      const paymentEmailHtml = await render(
-        EnrollmentPaymentEmail({
+      const dueSessions = parseInstallmentDueSessions(planRow?.installmentDueSessions, totalPayments);
+      const installmentAmounts = isInstallment
+        ? computeInstallmentAmounts(selectedPlan.rate, downPaymentAmount, totalPayments)
+        : [];
+      const installmentSchedule = isInstallment
+        ? installmentAmounts.map((amount, idx) => ({
+            label: `Payment ${idx + 1} of ${totalPayments}`,
+            amountFormatted: formatTuitionRate(amount),
+            dueSession: dueSessions[idx] ?? null,
+          }))
+        : undefined;
+
+      const acknowledgmentEmailHtml = await render(
+        EnrollmentAcknowledgmentEmail({
           firstName,
-          referenceId: paymentReferenceId,
+          fullName: values.fullName.trim(),
           batchName: settings.currentBatch.name,
           schedule: values.schedule,
+          batchStartDate: settings.currentBatch.startDate
+            ? formatEnrollmentStartDate(settings.currentBatch.startDate)
+            : undefined,
           tuitionPlan: values.tuitionPlan,
-          tuitionRateFormatted: formatTuitionRate(initialAmount),
           paymentMethod: values.paymentMethod,
+          totalRateFormatted: formatTuitionRate(selectedPlan.rate),
+          tuitionRateFormatted: formatTuitionRate(initialAmount),
+          downPaymentFormatted: isInstallment ? formatTuitionRate(downPaymentAmount) : undefined,
+          installmentSchedule,
           paymentUrl,
-          paymentStageLabel,
         }),
       );
 
       const sent = await sendPlunkEmail(emailConfig.apiKey, {
         to: values.email,
-        subject: `Complete Your ${paymentStageLabel} (${settings.currentBatch.name}) | Academia de Español Rico`,
-        body: paymentEmailHtml,
+        subject: "Registration Received | Academia de Español Rico",
+        body: acknowledgmentEmailHtml,
         reply: emailConfig.adminEmail,
       });
 

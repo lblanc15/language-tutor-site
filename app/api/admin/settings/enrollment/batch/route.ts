@@ -6,8 +6,14 @@ import { getDb } from "@/lib/db";
 import { enrollmentBatches, enrollmentRequests } from "@/lib/db/schema";
 import { getEnrollmentSettings } from "@/lib/settings/enrollment";
 
+const batchStartDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Select a valid batch start date.");
+
 const createBatchSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  startDate: batchStartDateSchema,
 });
 
 const updateBatchSchema = z.discriminatedUnion("action", [
@@ -19,6 +25,12 @@ const updateBatchSchema = z.discriminatedUnion("action", [
     action: z.literal("rename"),
     batchId: z.number().int().positive(),
     name: z.string().trim().min(1).max(100),
+    startDate: batchStartDateSchema,
+  }),
+  z.object({
+    action: z.literal("set-start-date"),
+    batchId: z.number().int().positive(),
+    startDate: batchStartDateSchema,
   }),
 ]);
 
@@ -39,6 +51,7 @@ export async function POST(request: Request) {
     const db = await getDb();
     await db.insert(enrollmentBatches).values({
       name: parsed.data.name,
+      startDate: parsed.data.startDate || null,
       active: !settings.currentBatch,
     });
 
@@ -67,17 +80,20 @@ export async function PATCH(request: Request) {
 
     if (parsed.data.action === "rename") {
       const newName = parsed.data.name;
+      const newStartDate = parsed.data.startDate || null;
       const settings = await getEnrollmentSettings();
       if (settings.batches.some((item) =>
         item.id !== batch.id
         && item.name.toLocaleLowerCase() === newName.toLocaleLowerCase())) {
         return NextResponse.json({ error: "A batch with this name already exists." }, { status: 409 });
       }
-      if (batch.name !== newName) {
-        await db.update(enrollmentBatches)
-          .set({ name: newName })
-          .where(eq(enrollmentBatches.id, batch.id));
-      }
+      await db.update(enrollmentBatches)
+        .set({ name: newName, startDate: newStartDate })
+        .where(eq(enrollmentBatches.id, batch.id));
+    } else if (parsed.data.action === "set-start-date") {
+      await db.update(enrollmentBatches)
+        .set({ startDate: parsed.data.startDate || null })
+        .where(eq(enrollmentBatches.id, batch.id));
     } else if (!batch.active) {
       await db.batch([
         db.update(enrollmentBatches)

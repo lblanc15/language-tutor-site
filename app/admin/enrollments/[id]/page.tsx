@@ -12,6 +12,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
+import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
 import {
   enrollmentBatches,
   enrollmentPaymentLinks,
@@ -179,7 +180,11 @@ export default async function EnrollmentRequestDetailPage({
     if (row) {
       const [planRows, linkRows] = await Promise.all([
         db
-          .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
+          .select({
+            numberOfPayments: enrollmentTuitionPlans.numberOfPayments,
+            downPayment: enrollmentTuitionPlans.downPayment,
+            installmentDueSessions: enrollmentTuitionPlans.installmentDueSessions,
+          })
           .from(enrollmentTuitionPlans)
           .where(eq(enrollmentTuitionPlans.name, row.tuitionPlan))
           .limit(1),
@@ -191,6 +196,9 @@ export default async function EnrollmentRequestDetailPage({
       ]);
 
       const totalPayments = planRows[0]?.numberOfPayments ?? 1;
+      const downPaymentAmount = planRows[0]?.downPayment ?? 0;
+      const dueSessions = parseInstallmentDueSessions(planRows[0]?.installmentDueSessions, totalPayments);
+      const installmentAmounts = computeInstallmentAmounts(row.tuitionRate, downPaymentAmount, totalPayments);
       const isInstallment = totalPayments > 1;
       const linkMap = new Map(linkRows.map((l) => [`${l.kind}-${l.sequence}`, l]));
 
@@ -200,6 +208,7 @@ export default async function EnrollmentRequestDetailPage({
           kind: "down_payment",
           sequence: 1,
           label: "Down Payment",
+          amount: dpLink?.amount ?? downPaymentAmount,
           referenceId: dpLink?.referenceId ?? null,
           emailSentAt: dpLink?.emailSentAt ? dpLink.emailSentAt.toISOString() : null,
           isPaid: dpLink?.isPaid ?? false,
@@ -210,6 +219,8 @@ export default async function EnrollmentRequestDetailPage({
             kind: "installment",
             sequence: seq,
             label: `Payment ${seq} of ${totalPayments}`,
+            amount: link?.amount ?? installmentAmounts[seq - 1] ?? 0,
+            dueSession: dueSessions[seq - 1] ?? null,
             referenceId: link?.referenceId ?? null,
             emailSentAt: link?.emailSentAt ? link.emailSentAt.toISOString() : null,
             isPaid: link?.isPaid ?? false,
@@ -221,6 +232,7 @@ export default async function EnrollmentRequestDetailPage({
           kind: "installment",
           sequence: 1,
           label: "Full Payment",
+          amount: fullLink?.amount ?? row.tuitionRate,
           referenceId: fullLink?.referenceId ?? null,
           emailSentAt: fullLink?.emailSentAt ? fullLink.emailSentAt.toISOString() : null,
           isPaid: fullLink?.isPaid ?? false,

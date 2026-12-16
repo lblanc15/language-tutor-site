@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin', '/api'],
+      disallow: ['/admin', '/api', '/enrollment/pay', '/sign-in'],
     },
     sitemap: 'https://ricospanishacademy.com/sitemap.xml',
   };

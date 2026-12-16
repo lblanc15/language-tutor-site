@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { LoaderCircle, QrCode, Star } from "lucide-react";
+import { ADMIN_INPUT_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
-import { formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
+import { Input } from "@/components/ui/input";
+import { formatEnrollmentStartDate, formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { formatTuitionRate } from "@/lib/utils";
 import {
   EnrollmentStatusBadge,
@@ -48,6 +51,9 @@ export function TuitionPlansSettingsSection({
                   {formatTuitionRate(plan.rate)} · {plan.numberOfPayments} {plan.numberOfPayments === 1 ? "payment" : "payments"}
                   {plan.numberOfPayments > 1 && plan.downPayment > 0
                     ? ` · ${formatTuitionRate(plan.downPayment)} down payment`
+                    : ""}
+                  {plan.numberOfPayments > 1 && plan.installmentDueSessions.some((s) => s !== null && s > 0)
+                    ? ` · Due on or before Session ${plan.installmentDueSessions.filter((s): s is number => s !== null && s > 0).join(", ")}`
                     : ""}
                 </p>
                 <EnrollmentStatusBadge active={plan.active} />
@@ -106,67 +112,122 @@ export function TuitionPlansSettingsSection({
 
 export function SchedulesSettingsSection({
   schedules,
+  activeBatch,
   saving,
   savingAction,
   onEdit,
   onToggle,
   onDelete,
   onReorder,
+  onSaveBatchStartDate,
 }: {
   schedules: Schedule[];
+  activeBatch: EnrollmentBatch | null;
   saving: boolean;
   savingAction: string | null;
   onEdit: (schedule: Schedule) => void;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
   onReorder: (sourceId: number, targetId: number) => void;
+  onSaveBatchStartDate: (batchId: number, startDate: string) => void;
 }) {
+  const [draftState, setDraftState] = useState<{ batchKey: string; value: string } | null>(null);
+  const activeKey = activeBatch ? `${activeBatch.id}:${activeBatch.startDate}` : "";
+  const batchStartDate = draftState && draftState.batchKey === activeKey
+    ? draftState.value
+    : (activeBatch?.startDate ?? "");
+
+  const isDirty = Boolean(activeBatch && batchStartDate !== activeBatch.startDate);
+  const isSavingStartDate = savingAction === "batch-start-date";
+
   return (
-    <SortableSettingsList items={schedules} onReorder={onReorder}>
-      <ul className="divide-y divide-slate-100">
-        {schedules.map((schedule) => (
-          <SortableSettingsItem
-            key={schedule.id}
-            section="schedules"
-            itemId={schedule.id}
-            itemName={schedule.name}
-            saving={saving}
-            savingAction={savingAction}
+    <div>
+      {activeBatch && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSaveBatchStartDate(activeBatch.id, batchStartDate);
+          }}
+          className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5 sm:flex-row sm:items-end sm:justify-between"
+        >
+          <label className="block flex-1 space-y-1.5 text-xs font-semibold text-slate-700">
+            <span>
+              Batch start date{" "}
+              <span className="font-normal text-slate-500">({activeBatch.name})</span>
+            </span>
+            <Input
+              type="date"
+              required
+              disabled={saving}
+              value={batchStartDate}
+              onChange={(event) => setDraftState({ batchKey: activeKey, value: event.target.value })}
+              className={`${ADMIN_INPUT_CLASS} h-9 max-w-xs`}
+            />
+          </label>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            disabled={saving || !isDirty || !batchStartDate}
+            className="h-9 shrink-0 border-slate-300 bg-white px-3 text-xs font-semibold text-blue-950 hover:bg-slate-100 disabled:opacity-50"
           >
-            <div className="min-w-0 flex-1">
-              <p className="break-words font-semibold text-blue-950">{schedule.name}</p>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="break-words text-xs text-slate-600">
-                  {schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime
-                    ? `${formatEnrollmentWeekdays(schedule.dayIds)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`
-                    : "Set class days and time"}
-                </p>
-                <EnrollmentStatusBadge active={schedule.active} />
-              </div>
-            </div>
-            <SettingsItemActions
+            {isSavingStartDate ? (
+              <>
+                <LoaderCircle className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
+                Saving...
+              </>
+            ) : (
+              "Save start date"
+            )}
+          </Button>
+        </form>
+      )}
+      <SortableSettingsList items={schedules} onReorder={onReorder}>
+        <ul className="divide-y divide-slate-100">
+          {schedules.map((schedule) => (
+            <SortableSettingsItem
+              key={schedule.id}
+              section="schedules"
+              itemId={schedule.id}
               itemName={schedule.name}
-              active={schedule.active}
               saving={saving}
               savingAction={savingAction}
-              toggleActionKey={`schedule-toggle-${schedule.id}`}
-              deleteActionKey={`schedule-delete-${schedule.id}`}
-              toggleDisabled={schedule.dayIds.length === 0 || !schedule.startTime || !schedule.endTime}
-              toggleTitle={schedule.active ? "Active — click to deactivate" : "Inactive — click to activate"}
-              editTitle="Edit class schedule"
-              deleteDisabled={schedules.length === 1}
-              deleteTitle={schedules.length === 1 ? "Keep at least one class schedule" : "Delete schedule"}
-              onToggle={() => onToggle(schedule.id)}
-              onEdit={() => onEdit(schedule)}
-              onDelete={() => onDelete(schedule.id)}
-            />
-          </SortableSettingsItem>
-        ))}
-        {schedules.length === 0 && (
-          <li className="px-5 py-6 text-center text-sm text-slate-500">No schedules yet. Use the add button to create one.</li>
-        )}
-      </ul>
-    </SortableSettingsList>
+            >
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold text-blue-950">{schedule.name}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="break-words text-xs text-slate-600">
+                    {schedule.dayIds.length > 0 && schedule.startTime && schedule.endTime
+                      ? `${formatEnrollmentWeekdays(schedule.dayIds)} · ${formatEnrollmentTimeRange(schedule.startTime, schedule.endTime)}`
+                      : "Set class days and time"}
+                  </p>
+                  <EnrollmentStatusBadge active={schedule.active} />
+                </div>
+              </div>
+              <SettingsItemActions
+                itemName={schedule.name}
+                active={schedule.active}
+                saving={saving}
+                savingAction={savingAction}
+                toggleActionKey={`schedule-toggle-${schedule.id}`}
+                deleteActionKey={`schedule-delete-${schedule.id}`}
+                toggleDisabled={schedule.dayIds.length === 0 || !schedule.startTime || !schedule.endTime}
+                toggleTitle={schedule.active ? "Active — click to deactivate" : "Inactive — click to activate"}
+                editTitle="Edit class schedule"
+                deleteDisabled={schedules.length === 1}
+                deleteTitle={schedules.length === 1 ? "Keep at least one class schedule" : "Delete schedule"}
+                onToggle={() => onToggle(schedule.id)}
+                onEdit={() => onEdit(schedule)}
+                onDelete={() => onDelete(schedule.id)}
+              />
+            </SortableSettingsItem>
+          ))}
+          {schedules.length === 0 && (
+            <li className="px-5 py-6 text-center text-sm text-slate-500">No schedules yet. Use the add button to create one.</li>
+          )}
+        </ul>
+      </SortableSettingsList>
+    </div>
   );
 }
 
@@ -195,8 +256,13 @@ export function EnrollmentBatchesSettingsSection({
           <li key={batch.id} className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50/70">
             <div className="min-w-0">
               <p className="break-words font-semibold text-blue-950">{batch.name}</p>
-              <div className="mt-1">
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <EnrollmentStatusBadge active={batch.active} />
+                {batch.startDate && (
+                  <span className="text-xs text-slate-500">
+                    Starts {formatEnrollmentStartDate(batch.startDate)}
+                  </span>
+                )}
               </div>
             </div>
             <SettingsItemActions
