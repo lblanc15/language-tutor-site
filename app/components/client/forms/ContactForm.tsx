@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -264,7 +265,13 @@ export const ContactForm = () => {
           {isSubmitSuccessful && !isDirty && (
             <p role="status" className="text-blue-950 text-xs font-medium">Message sent successfully. We&apos;ll get back to you soon.</p>
           )}
-          <p className="font-body text-[11px] text-white/80">* Information submitted here is used solely to respond to your message and is kept strictly confidential.</p>
+          <p className="font-body text-[11px] text-white/80">
+            * Information submitted here is used solely to respond to your message and is handled in accordance with our{" "}
+            <Link href="/privacy" target="_blank" className="font-semibold text-white underline underline-offset-2 hover:text-white/90">
+              Privacy Policy
+            </Link>
+            .
+          </p>
           <Button
             type="submit"
             size="lg"

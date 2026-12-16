@@ -6,18 +6,22 @@ export function BatchSettingsDialog({
   open,
   mode,
   name,
+  startDate,
   error,
   saving,
   onNameChange,
+  onStartDateChange,
   onClose,
   onSave,
 }: {
   open: boolean;
   mode: "add" | "edit";
   name: string;
+  startDate: string;
   error: string;
   saving: boolean;
   onNameChange: (name: string) => void;
+  onStartDateChange: (startDate: string) => void;
   onClose: () => void;
   onSave: () => void;
 }) {
@@ -49,18 +53,31 @@ export function BatchSettingsDialog({
         />
       }
     >
-      <label className="block space-y-2 text-sm font-semibold text-slate-700">
-        Batch name
-        <Input
-          autoFocus
-          maxLength={100}
-          disabled={saving}
-          value={name}
-          onChange={(event) => onNameChange(event.target.value)}
-          placeholder="Enter a batch name"
-          className={ADMIN_INPUT_CLASS}
-        />
-      </label>
+      <div className="space-y-4">
+        <label className="block space-y-2 text-sm font-semibold text-slate-700">
+          Batch name
+          <Input
+            autoFocus
+            maxLength={100}
+            disabled={saving}
+            value={name}
+            onChange={(event) => onNameChange(event.target.value)}
+            placeholder="Enter a batch name"
+            className={ADMIN_INPUT_CLASS}
+          />
+        </label>
+        <label className="block space-y-2 text-sm font-semibold text-slate-700">
+          Batch start date
+          <Input
+            type="date"
+            required
+            disabled={saving}
+            value={startDate}
+            onChange={(event) => onStartDateChange(event.target.value)}
+            className={ADMIN_INPUT_CLASS}
+          />
+        </label>
+      </div>
     </AdminDialog>
   );
 }

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const adminNavLinks = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/submissions", label: "Submissions" },
+  { href: "/admin/enrollees", label: "Enrollees" },
   { href: "/admin/settings", label: "Settings" },
 ] as const;
 
@@ -14,7 +15,7 @@ export function AdminNav() {
 
   return (
     <nav aria-label="Admin navigation" className="border-t border-slate-100 bg-white">
-      <div className="mx-auto flex max-w-6xl items-center gap-6 overflow-x-auto px-4 sm:px-6">
+      <div className="mx-auto flex max-w-7xl items-center gap-6 overflow-x-auto px-4 sm:px-6">
         {adminNavLinks.map((link) => {
           const isActive = link.href === "/admin"
             ? pathname === "/admin"

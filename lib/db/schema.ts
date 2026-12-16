@@ -65,6 +65,7 @@ export const enrollmentTuitionPlans = sqliteTable(
     rate: integer("rate").notNull(),
     numberOfPayments: integer("number_of_payments").notNull().default(1),
     downPayment: integer("down_payment").notNull().default(0),
+    installmentDueSessions: text("installment_due_sessions"),
     featured: integer("featured", { mode: "boolean" }).notNull().default(false),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -108,6 +109,7 @@ export const enrollmentProficiencyOptions = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     name: text("name").notNull(),
+    startDate: text("start_date"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
@@ -122,6 +124,7 @@ export const enrollmentLearningReasons = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     name: text("name").notNull(),
+    startDate: text("start_date"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
@@ -136,6 +139,7 @@ export const enrollmentBatches = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     name: text("name").notNull(),
+    startDate: text("start_date"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },

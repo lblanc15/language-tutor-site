@@ -26,3 +26,38 @@ export function hasUnpaidPreviousStage(
   );
   return expectedKeys.slice(0, targetIndex).some((prevKey) => !paidKeys.has(prevKey));
 }
+
+export function parseInstallmentDueSessions(
+  raw: string | null | undefined,
+  numberOfPayments: number,
+): (number | null)[] {
+  if (numberOfPayments <= 1) return [];
+  let parsed: unknown = [];
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = [];
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : [];
+  return Array.from({ length: numberOfPayments }, (_, idx) => {
+    const value = items[idx];
+    return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
+  });
+}
+
+export function computeInstallmentAmounts(
+  rate: number,
+  downPayment: number,
+  numberOfPayments: number,
+): number[] {
+  const count = Math.max(1, numberOfPayments);
+  if (count <= 1) return [rate];
+  const remaining = Math.max(0, rate - Math.max(0, downPayment));
+  const base = Math.floor(remaining / count);
+  const remainder = remaining % count;
+  return Array.from({ length: count }, (_, idx) =>
+    base + (idx === count - 1 ? remainder : 0),
+  );
+}

@@ -1,5 +1,5 @@
 import type { EnrollmentFormValues } from "@/lib/enrollment-request/schema";
-import { formatEnrollmentScheduleLabel } from "@/lib/settings/enrollment-days";
+import { formatEnrollmentScheduleLabel, formatEnrollmentStartDate } from "@/lib/settings/enrollment-days";
 import { Field, formatTuitionRate, RadioCard, SectionHeading, selectClass, SelectControl } from "./FormPrimitives";
 import type { EnrollmentBatchSetting, EnrollmentForm, EnrollmentPaymentMethodOption, ScheduleSetting, TuitionPlanSetting } from "./types";
 
@@ -20,15 +20,30 @@ export function ScheduleTuitionSection({
   currentBatch: EnrollmentBatchSetting | null;
   update: (field: keyof EnrollmentFormValues, value: string) => void;
 }) {
+  const startDateDisplay = currentBatch
+    ? currentBatch.startDate
+      ? formatEnrollmentStartDate(currentBatch.startDate)
+      : "To be announced"
+    : "No batch configured";
+
   return (
     <section className="border-t border-slate-200 pt-5" aria-labelledby="schedule-tuition">
       <SectionHeading id="schedule-tuition" title="Schedule & Tuition" description="Your enrollment batch is set by the academy. Choose your class schedule, tuition plan and payment method." />
       <input type="hidden" {...form.register("batchId")} />
-      <div className="mt-4">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Enrollment batch" required>
           <input
             type="text"
             value={currentBatch?.name ?? "No batch configured"}
+            disabled
+            aria-disabled="true"
+            className={`${selectClass} cursor-not-allowed bg-slate-100 text-slate-700 disabled:opacity-100`}
+          />
+        </Field>
+        <Field label="Batch start date" required>
+          <input
+            type="text"
+            value={startDateDisplay}
             disabled
             aria-disabled="true"
             className={`${selectClass} cursor-not-allowed bg-slate-100 text-slate-700 disabled:opacity-100`}

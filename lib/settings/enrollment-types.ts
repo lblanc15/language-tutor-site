@@ -11,12 +11,16 @@ export type EnrollmentTuitionPlanSetting = {
   rate: number;
   numberOfPayments: number;
   downPayment: number;
+  installmentDueSessions: (number | null)[];
   featured: boolean;
   active: boolean;
   sortOrder: number;
 };
 
-export type PublicTuitionPlanSetting = Omit<EnrollmentTuitionPlanSetting, "downPayment">;
+export type PublicTuitionPlanSetting = Omit<
+  EnrollmentTuitionPlanSetting,
+  "downPayment" | "installmentDueSessions"
+>;
 
 export type EnrollmentScheduleSetting = {
   id: number;
@@ -31,10 +35,11 @@ export type EnrollmentScheduleSetting = {
 export type EnrollmentBatchSummary = {
   id: number;
   name: string;
+  startDate: string;
   active: boolean;
 };
 
-export type EnrollmentBatchSetting = Pick<EnrollmentBatchSummary, "id" | "name">;
+export type EnrollmentBatchSetting = Pick<EnrollmentBatchSummary, "id" | "name" | "startDate">;
 
 export type EnrollmentPaymentMethodOption = {
   id: number;

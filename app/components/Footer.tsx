@@ -2,6 +2,7 @@
 
 import { LucideCopyright } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 
 export const Footer = () => {
   return (
@@ -61,6 +62,14 @@ export const Footer = () => {
           <p className="lg:max-w-3/4 mb-4">Online Spanish classes for Filipino learners who want to build confidence and open doors to more opportunities.</p>
           <div className="flex gap-1 items-center">
             <LucideCopyright size={11}/>2026 Academia de Español Rico. All rights reserved.
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px]">
+            <Link href="/privacy" className="text-white/75 underline underline-offset-2 transition hover:text-white">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="text-white/75 underline underline-offset-2 transition hover:text-white">
+              Terms &amp; Conditions
+            </Link>
           </div>
         </div>
       </div>

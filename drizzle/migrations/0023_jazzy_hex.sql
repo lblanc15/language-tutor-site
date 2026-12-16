@@ -1,0 +1,1 @@
+ALTER TABLE `enrollment_tuition_plans` ADD `installment_due_sessions` text;

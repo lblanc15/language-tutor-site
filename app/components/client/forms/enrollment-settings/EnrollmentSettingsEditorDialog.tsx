@@ -4,7 +4,9 @@ import { ADMIN_INPUT_CLASS } from "@/app/admin/_components/AdminUI";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { computeInstallmentAmounts } from "@/lib/enrollment/payment-links";
 import { enrollmentWeekdays, normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
+import { formatTuitionRate } from "@/lib/utils";
 import type { EditingItem, EnrollmentSettingsAction } from "./types";
 
 const timeOptions = Array.from({ length: 48 }, (_, index) => {
@@ -111,10 +113,18 @@ export function EnrollmentSettingsEditorDialog({
                 value={editingItem.value.numberOfPayments}
                 onChange={(event) => {
                   const nextCount = Number(event.target.value);
+                  const safeCount = Number.isFinite(nextCount) ? Math.max(1, Math.min(12, nextCount)) : 1;
+                  const nextDueSessions = safeCount > 1
+                    ? Array.from(
+                        { length: safeCount },
+                        (_, idx) => editingItem.value.installmentDueSessions[idx] ?? null,
+                      )
+                    : [];
                   dispatch({
                     type: "update-plan-editor",
                     patch: {
                       numberOfPayments: nextCount,
+                      installmentDueSessions: nextDueSessions,
                       ...(nextCount <= 1 ? { downPayment: 0 } : {}),
                     },
                   });
@@ -124,20 +134,75 @@ export function EnrollmentSettingsEditorDialog({
             </label>
           </div>
           {editingItem.value.numberOfPayments > 1 && (
-            <label className="block space-y-2 text-sm font-semibold text-slate-700">
-              Down payment <span className="font-normal text-slate-500">(PHP)</span>
-              <Input
-                type="number"
-                min="0"
-                max="1000000"
-                step="1"
-                disabled={saving}
-                value={editingItem.value.downPayment || ""}
-                onChange={(event) => dispatch({ type: "update-plan-editor", patch: { downPayment: Number(event.target.value) } })}
-                placeholder="0"
-                className={ADMIN_INPUT_CLASS}
-              />
-            </label>
+            <div className="space-y-4">
+              <label className="block space-y-2 text-sm font-semibold text-slate-700">
+                Down payment <span className="font-normal text-slate-500">(PHP)</span>
+                <Input
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step="1"
+                  disabled={saving}
+                  value={editingItem.value.downPayment || ""}
+                  onChange={(event) => dispatch({ type: "update-plan-editor", patch: { downPayment: Number(event.target.value) } })}
+                  placeholder="0"
+                  className={ADMIN_INPUT_CLASS}
+                />
+              </label>
+
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="text-sm font-semibold text-slate-700">
+                  Installment payment deadlines{" "}
+                  <span className="font-normal text-slate-500">(on or before session)</span>
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(() => {
+                    const amounts = computeInstallmentAmounts(
+                      editingItem.value.rate || 0,
+                      editingItem.value.downPayment || 0,
+                      editingItem.value.numberOfPayments,
+                    );
+                    return Array.from({ length: editingItem.value.numberOfPayments }, (_, idx) => {
+                      const sessionValue = editingItem.value.installmentDueSessions[idx] ?? null;
+                      return (
+                        <label key={idx} className="block space-y-1.5 text-xs font-semibold text-slate-700">
+                          <span className="flex items-center justify-between gap-2">
+                            <span>Payment {idx + 1} — Session #</span>
+                            {editingItem.value.rate > 0 && (
+                              <span className="font-normal text-slate-500">
+                                {formatTuitionRate(amounts[idx] ?? 0)}
+                              </span>
+                            )}
+                          </span>
+                          <Input
+                            type="number"
+                            min="1"
+                            max="200"
+                            step="1"
+                            disabled={saving}
+                            value={sessionValue ?? ""}
+                            onChange={(event) => {
+                              const raw = event.target.value.trim();
+                              const nextSessions = Array.from(
+                                { length: editingItem.value.numberOfPayments },
+                                (__, sIdx) => editingItem.value.installmentDueSessions[sIdx] ?? null,
+                              );
+                              nextSessions[idx] = raw === "" ? null : Number(raw);
+                              dispatch({
+                                type: "update-plan-editor",
+                                patch: { installmentDueSessions: nextSessions },
+                              });
+                            }}
+                            placeholder="e.g. 11"
+                            className={ADMIN_INPUT_CLASS}
+                          />
+                        </label>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       )}

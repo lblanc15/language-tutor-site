@@ -32,3 +32,19 @@ export function getNameInitials(fullName: string) {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
+
+export const ENROLLED_RETENTION_DAYS = 730;
+export const NON_ENROLLED_RETENTION_DAYS = 90;
+
+export function getEnrollmentRetentionDays(status: string) {
+  return status === "ENROLLED" ? ENROLLED_RETENTION_DAYS : NON_ENROLLED_RETENTION_DAYS;
+}
+
+export function isEnrollmentEligibleForDeletion(
+  status: string,
+  createdAt: Date,
+  now = new Date(),
+) {
+  const retentionMs = getEnrollmentRetentionDays(status) * 24 * 60 * 60 * 1000;
+  return now.getTime() - createdAt.getTime() >= retentionMs;
+}

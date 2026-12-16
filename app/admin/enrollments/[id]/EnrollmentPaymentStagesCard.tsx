@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ADMIN_CARD_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
-import { readJsonResponse } from "@/lib/utils";
+import { formatTuitionRate, readJsonResponse } from "@/lib/utils";
 
 export type PaymentStageItem = {
   kind: "down_payment" | "installment";
   sequence: number;
   label: string;
+  amount: number;
+  dueSession?: number | null;
   referenceId: string | null;
   emailSentAt: string | null;
   isPaid: boolean;
@@ -160,8 +162,14 @@ export function EnrollmentPaymentStagesCard({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-blue-950">{stage.label}</p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <p className="text-xs font-semibold text-blue-950">{stage.label}</p>
+                    <span className="text-xs font-bold text-red-800">
+                      {formatTuitionRate(stage.amount)}
+                    </span>
+                  </div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
+                    {stage.dueSession ? `Due on or before Session ${stage.dueSession} · ` : ""}
                     {stageIsPaid
                       ? "Paid"
                       : sentDate
