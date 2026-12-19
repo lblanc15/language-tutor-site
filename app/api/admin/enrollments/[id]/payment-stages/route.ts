@@ -113,14 +113,32 @@ export async function PATCH(
       (link) => link.kind === kind && link.sequence === sequence,
     );
 
+    const nextPaidKeys = new Set(currentPaidKeys);
+    if (isPaid) nextPaidKeys.add(targetKey);
+    else nextPaidKeys.delete(targetKey);
+    const allStagesPaid = expectedKeys.every((key) => nextPaidKeys.has(key));
+
+    const updateRequestStatement = db
+      .update(enrollmentRequests)
+      .set({
+        isFullyPaid: allStagesPaid,
+        paidVerifiedAt: allStagesPaid ? now : null,
+        paidVerifiedBy: allStagesPaid ? (userId ?? null) : null,
+        updatedAt: now,
+      })
+      .where(eq(enrollmentRequests.id, enrollment.id));
+
     if (existingLink) {
-      await db
-        .update(enrollmentPaymentLinks)
-        .set({
-          isPaid,
-          paidAt: isPaid ? now : null,
-        })
-        .where(eq(enrollmentPaymentLinks.id, existingLink.id));
+      await db.batch([
+        db
+          .update(enrollmentPaymentLinks)
+          .set({
+            isPaid,
+            paidAt: isPaid ? now : null,
+          })
+          .where(eq(enrollmentPaymentLinks.id, existingLink.id)),
+        updateRequestStatement,
+      ]);
     } else {
       let amount = 0;
       const [method] = await db
@@ -156,36 +174,19 @@ export async function PATCH(
         }
       }
 
-      await db.insert(enrollmentPaymentLinks).values({
-        enrollmentRequestId: enrollment.id,
-        referenceId: crypto.randomUUID(),
-        kind,
-        sequence,
-        amount,
-        isPaid,
-        paidAt: isPaid ? now : null,
-      });
+      await db.batch([
+        db.insert(enrollmentPaymentLinks).values({
+          enrollmentRequestId: enrollment.id,
+          referenceId: crypto.randomUUID(),
+          kind,
+          sequence,
+          amount,
+          isPaid,
+          paidAt: isPaid ? now : null,
+        }),
+        updateRequestStatement,
+      ]);
     }
-
-    const allLinks = await db
-      .select()
-      .from(enrollmentPaymentLinks)
-      .where(eq(enrollmentPaymentLinks.enrollmentRequestId, enrollment.id));
-
-    const paidKeys = new Set(
-      allLinks.filter((link) => link.isPaid).map((link) => `${link.kind}-${link.sequence}`),
-    );
-    const allStagesPaid = expectedKeys.every((key) => paidKeys.has(key));
-
-    await db
-      .update(enrollmentRequests)
-      .set({
-        isFullyPaid: allStagesPaid,
-        paidVerifiedAt: allStagesPaid ? now : null,
-        paidVerifiedBy: allStagesPaid ? (userId ?? null) : null,
-        updatedAt: now,
-      })
-      .where(eq(enrollmentRequests.id, enrollment.id));
 
     return NextResponse.json({
       success: true,
@@ -193,6 +194,14 @@ export async function PATCH(
       isPaid,
     });
   } catch (error) {
+    const causeMessage = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
+    const fullMessage = `${error instanceof Error ? error.message : ""} ${causeMessage}`.toLowerCase();
+    if (fullMessage.includes("unique")) {
+      return NextResponse.json(
+        { error: "This payment stage was just updated. Please refresh and try again." },
+        { status: 409 },
+      );
+    }
     console.error("Unable to update payment stage status:", error);
     return NextResponse.json(
       { error: "Unable to update payment stage status." },

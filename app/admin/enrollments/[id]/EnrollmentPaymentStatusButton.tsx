@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BadgeCheck, CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useAdminBusy } from "@/app/admin/_components/AdminBusyContext";
 import { AdminDialog, AdminDialogFooterActions } from "@/app/admin/_components/AdminDialog";
 import { Button } from "@/components/ui/button";
 import { readJsonResponse } from "@/lib/utils";
@@ -20,11 +21,14 @@ export function EnrollmentPaymentStatusButton({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { isAnyBusy, setBusy } = useAdminBusy("payment-status");
 
   const nextValue = !isFullyPaid;
 
   const handleConfirm = async () => {
+    if (saving || isAnyBusy) return;
     setSaving(true);
+    setBusy(true);
     setError("");
 
     try {
@@ -56,6 +60,7 @@ export function EnrollmentPaymentStatusButton({
       setError("Unable to update payment status.");
     } finally {
       setSaving(false);
+      setBusy(false);
     }
   };
 
@@ -64,6 +69,7 @@ export function EnrollmentPaymentStatusButton({
       <Button
         type="button"
         variant="outline"
+        disabled={isAnyBusy}
         onClick={() => {
           setError("");
           setConfirmOpen(true);

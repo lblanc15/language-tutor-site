@@ -13,7 +13,7 @@ import {
   getExpectedPaymentStageKeys,
   hasUnpaidPreviousStage,
 } from "@/lib/enrollment/payment-links";
-import { getBucket } from "@/lib/r2";
+import { storagePort } from "@/lib/ports";
 
 const MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
@@ -159,13 +159,12 @@ export async function GET(
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
-    const bucket = await getBucket();
-    const object = await bucket.get(qrCodeKey);
+    const object = await storagePort.get(qrCodeKey);
     if (!object) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
-    const contentType = object.httpMetadata?.contentType ?? "application/octet-stream";
+    const contentType = object.contentType ?? "application/octet-stream";
     const isDownload = url.searchParams.get("download") === "1";
     const ext = MIME_EXTENSIONS[contentType] ?? "png";
     const safeMethod = enrollment.paymentMethod

@@ -6,6 +6,7 @@ import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { readJsonResponse } from "@/lib/utils";
+import { useAdminBusy } from "../../_components/AdminBusyContext";
 import { AdminDialog, AdminDialogFooterActions } from "../../_components/AdminDialog";
 
 interface ContactSubmissionDeleteProps {
@@ -18,10 +19,13 @@ export function ContactSubmissionDelete({ submissionId, name }: ContactSubmissio
   const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  const { isAnyBusy, setBusy } = useAdminBusy(`delete-${submissionId}`);
 
   const handleDelete = async () => {
+    if (isDeleting || isAnyBusy) return;
     setError("");
     setIsDeleting(true);
+    setBusy(true);
 
     try {
       const response = await fetch("/api/admin/contact-submissions/delete", {
@@ -43,6 +47,7 @@ export function ContactSubmissionDelete({ submissionId, name }: ContactSubmissio
       setError("The inquiry could not be deleted. Please try again.");
     } finally {
       setIsDeleting(false);
+      setBusy(false);
     }
   };
 
@@ -52,6 +57,7 @@ export function ContactSubmissionDelete({ submissionId, name }: ContactSubmissio
         type="button"
         variant="ghost"
         size="icon-sm"
+        disabled={isAnyBusy}
         onClick={() => {
           setError("");
           setIsOpen(true);

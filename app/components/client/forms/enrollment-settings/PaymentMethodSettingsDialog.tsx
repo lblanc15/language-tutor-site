@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { AlertCircle, CheckCircle2, Upload, X } from "lucide-react";
 import { AdminDialog, AdminDialogFooterActions } from "@/app/admin/_components/AdminDialog";
 import { ADMIN_INPUT_CLASS } from "@/app/admin/_components/AdminUI";
@@ -111,17 +111,14 @@ export function PaymentMethodSettingsDialog({
     buildInitialSlots(target, tuitionPlans),
   );
   const [localError, setLocalError] = useState("");
+  const objectUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    const objectUrls = objectUrlsRef.current;
     return () => {
-      Object.values(slots).forEach((slot) => {
-        if (slot.previewUrl?.startsWith("blob:")) {
-          URL.revokeObjectURL(slot.previewUrl);
-        }
-      });
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      objectUrls.clear();
     };
-    // Cleanup only on unmount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleFileChange = (slotKey: string, event: ChangeEvent<HTMLInputElement>) => {
@@ -137,18 +134,21 @@ export function PaymentMethodSettingsDialog({
       return;
     }
 
+    const previewUrl = URL.createObjectURL(selected);
+    objectUrlsRef.current.add(previewUrl);
     setLocalError("");
     setSlots((current) => {
       const prev = current[slotKey];
       if (prev?.previewUrl?.startsWith("blob:")) {
         URL.revokeObjectURL(prev.previewUrl);
+        objectUrlsRef.current.delete(prev.previewUrl);
       }
       return {
         ...current,
         [slotKey]: {
           ...prev,
           file: selected,
-          previewUrl: URL.createObjectURL(selected),
+          previewUrl,
           remove: false,
         },
       };
@@ -161,6 +161,7 @@ export function PaymentMethodSettingsDialog({
       const prev = current[slotKey];
       if (prev?.previewUrl?.startsWith("blob:")) {
         URL.revokeObjectURL(prev.previewUrl);
+        objectUrlsRef.current.delete(prev.previewUrl);
       }
       return {
         ...current,

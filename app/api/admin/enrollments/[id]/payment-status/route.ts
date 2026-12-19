@@ -44,7 +44,7 @@ export async function PATCH(
     }
 
     const now = new Date();
-    await db
+    const updateRequestStatement = db
       .update(enrollmentRequests)
       .set({
         isFullyPaid: parsed.data.isFullyPaid,
@@ -55,13 +55,16 @@ export async function PATCH(
       .where(eq(enrollmentRequests.id, existing.id));
 
     if (parsed.data.isFullyPaid) {
-      await db
-        .update(enrollmentPaymentLinks)
-        .set({
-          isPaid: true,
-          paidAt: now,
-        })
-        .where(eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id));
+      await db.batch([
+        updateRequestStatement,
+        db
+          .update(enrollmentPaymentLinks)
+          .set({
+            isPaid: true,
+            paidAt: now,
+          })
+          .where(eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id)),
+      ]);
     } else {
       const [plan] = await db
         .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
@@ -69,20 +72,39 @@ export async function PATCH(
         .where(eq(enrollmentTuitionPlans.name, existing.tuitionPlan))
         .limit(1);
 
-      const lastSequence = Math.max(1, plan?.numberOfPayments ?? 1);
-      await db
-        .update(enrollmentPaymentLinks)
-        .set({
-          isPaid: false,
-          paidAt: null,
-        })
-        .where(
-          and(
-            eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id),
-            eq(enrollmentPaymentLinks.kind, "installment"),
-            eq(enrollmentPaymentLinks.sequence, lastSequence),
-          ),
+      let lastSequence = plan?.numberOfPayments ?? 0;
+      if (lastSequence < 1) {
+        const installmentLinks = await db
+          .select({ sequence: enrollmentPaymentLinks.sequence })
+          .from(enrollmentPaymentLinks)
+          .where(
+            and(
+              eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id),
+              eq(enrollmentPaymentLinks.kind, "installment"),
+            ),
+          );
+        lastSequence = installmentLinks.reduce(
+          (max, link) => Math.max(max, link.sequence),
+          1,
         );
+      }
+
+      await db.batch([
+        updateRequestStatement,
+        db
+          .update(enrollmentPaymentLinks)
+          .set({
+            isPaid: false,
+            paidAt: null,
+          })
+          .where(
+            and(
+              eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id),
+              eq(enrollmentPaymentLinks.kind, "installment"),
+              eq(enrollmentPaymentLinks.sequence, lastSequence),
+            ),
+          ),
+      ]);
     }
 
     return NextResponse.json({

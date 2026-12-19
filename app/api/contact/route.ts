@@ -7,7 +7,7 @@ import { parseJsonBody } from "@/lib/api/admin";
 import { contactFormSchema } from "@/lib/contact/schema";
 import { getDb } from "@/lib/db";
 import { contactInquiryTopics, contactSubmissions } from "@/lib/db/schema";
-import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { emailPort } from "@/lib/ports";
 import { requireTurnstileVerification } from "@/lib/turnstile";
 
 export async function POST(request: Request) {
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    const emailConfig = await getPlunkEmailConfig();
+    const emailConfig = await emailPort.getConfig();
     if (!emailConfig.ok) {
       return NextResponse.json(
         { error: "Your message was saved, but notification is temporarily unavailable." },
@@ -80,13 +80,13 @@ export async function POST(request: Request) {
     ]);
 
     const [adminEmailSent, confirmationEmailSent] = await Promise.all([
-      sendPlunkEmail(emailConfig.apiKey, {
+      emailPort.send({
         to: emailConfig.adminEmail,
         subject: `[New Contact Inquiry] ${name}`,
         body: adminEmailHtml,
         reply: email,
       }),
-      sendPlunkEmail(emailConfig.apiKey, {
+      emailPort.send({
         to: email,
         subject: "We received your inquiry | Academia de Espanol Rico",
         body: confirmationEmailHtml,

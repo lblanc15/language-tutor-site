@@ -8,6 +8,7 @@ import {
   type ContactSubmission,
   type ContactSubmissionReplyRecord,
 } from "@/lib/db/schema";
+import { AdminBusyProvider } from "../../_components/AdminBusyContext";
 import { ADMIN_CARD_CLASS, ADMIN_ERROR_BANNER_CLASS } from "../../_components/AdminUI";
 import { ContactInquiryTopicManager } from "./ContactInquiryTopicManager";
 import { ContactSubmissionDelete } from "./ContactSubmissionDelete";
@@ -145,18 +146,20 @@ export default async function ContactSubmissionsPage() {
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 align-top">
-                          <div className="flex items-center justify-end gap-1">
-                            <ContactSubmissionReply
-                              submissionId={submission.id}
-                              name={submission.name}
-                              email={submission.email}
-                              hasReplied={hasReplied}
-                            />
-                            <ContactSubmissionDelete
-                              submissionId={submission.id}
-                              name={submission.name}
-                            />
-                          </div>
+                          <AdminBusyProvider>
+                            <div className="flex items-center justify-end gap-1">
+                              <ContactSubmissionReply
+                                submissionId={submission.id}
+                                name={submission.name}
+                                email={submission.email}
+                                hasReplied={hasReplied}
+                              />
+                              <ContactSubmissionDelete
+                                submissionId={submission.id}
+                                name={submission.name}
+                              />
+                            </div>
+                          </AdminBusyProvider>
                         </td>
                       </tr>
                     );

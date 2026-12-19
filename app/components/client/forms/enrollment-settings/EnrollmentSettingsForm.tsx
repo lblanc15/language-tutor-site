@@ -254,6 +254,7 @@ export function EnrollmentSettingsForm({
   };
 
   const closeDeleteDialog = () => {
+    if (savingRef.current) return;
     setDeleteError("");
     setDeleteTarget(null);
   };
@@ -299,6 +300,7 @@ export function EnrollmentSettingsForm({
     if (errorTarget === "delete") setDeleteError("");
 
     savingRef.current = true;
+    sortVersionRef.current += 1;
     dispatch({ type: "request-start", actionKey });
 
     try {
@@ -335,6 +337,7 @@ export function EnrollmentSettingsForm({
     url,
     method,
     payload,
+    actionKey,
     fallbackError,
     onSuccess,
   }: {
@@ -343,6 +346,7 @@ export function EnrollmentSettingsForm({
     url: string;
     method: "POST" | "PATCH";
     payload: unknown;
+    actionKey: string;
     fallbackError: string;
     onSuccess?: (result: TResult, isLatest: () => boolean) => void;
   }) => {
@@ -350,6 +354,8 @@ export function EnrollmentSettingsForm({
 
     const version = ++sortVersionRef.current;
     const isLatest = () => sortVersionRef.current === version;
+    savingRef.current = true;
+    dispatch({ type: "request-start", actionKey });
     applyOptimistic();
 
     const request = sortSaveQueueRef.current.then(async () => {
@@ -366,13 +372,18 @@ export function EnrollmentSettingsForm({
     });
 
     sortSaveQueueRef.current = request.catch(() => undefined);
-    void request.catch((error: unknown) => {
-      if (isLatest()) revertOptimistic();
-      toast.error(
-        error instanceof Error ? error.message : `${fallbackError} Please try again.`,
-        { id: "enrollment-settings-sort" },
-      );
-    });
+    void request
+      .catch((error: unknown) => {
+        if (isLatest()) revertOptimistic();
+        toast.error(
+          error instanceof Error ? error.message : `${fallbackError} Please try again.`,
+          { id: "enrollment-settings-sort" },
+        );
+      })
+      .finally(() => {
+        savingRef.current = false;
+        dispatch({ type: "request-fail" });
+      });
   };
 
   const saveBatch = async () => {
@@ -498,6 +509,7 @@ export function EnrollmentSettingsForm({
   }) => {
     if (savingRef.current) return false;
     savingRef.current = true;
+    sortVersionRef.current += 1;
     dispatch({ type: "request-start", actionKey });
 
     try {
@@ -696,6 +708,7 @@ export function EnrollmentSettingsForm({
         url: "/api/admin/settings/enrollment/schedule",
         method: "PATCH",
         payload: { action: "reorder", scheduleIds: reordered.map((s) => s.id) },
+        actionKey: `reorder-schedules-${sourceId}`,
         fallbackError: "Unable to save the new schedule order.",
         onSuccess: (result, isLatest) => {
           if (result.schedules && isLatest()) {
@@ -722,7 +735,12 @@ export function EnrollmentSettingsForm({
 
     if (!nextSettings) return;
     const previousSettings = currentSettings;
-    runQueuedSort({
+    runQueuedSort<{
+      error?: string;
+      tuitionPlans?: TuitionPlan[];
+      proficiencyLevels?: ChoiceOption[];
+      learningReasons?: ChoiceOption[];
+    }>({
       applyOptimistic: () => dispatch({ type: "sort-settings", settings: nextSettings }),
       revertOptimistic: () => dispatch({ type: "sort-settings", settings: previousSettings }),
       url: "/api/admin/settings/enrollment",
@@ -732,7 +750,20 @@ export function EnrollmentSettingsForm({
         proficiencyLevels: nextSettings.proficiencyLevels,
         learningReasons: nextSettings.learningReasons,
       },
+      actionKey: `reorder-${section}-${sourceId}`,
       fallbackError: "Unable to save the new item order.",
+      onSuccess: (result, isLatest) => {
+        if (!isLatest()) return;
+        dispatch({
+          type: "sort-settings",
+          settings: {
+            ...nextSettings,
+            tuitionPlans: result.tuitionPlans ?? nextSettings.tuitionPlans,
+            proficiencyLevels: result.proficiencyLevels ?? nextSettings.proficiencyLevels,
+            learningReasons: result.learningReasons ?? nextSettings.learningReasons,
+          },
+        });
+      },
     });
   };
 

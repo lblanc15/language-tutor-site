@@ -91,6 +91,7 @@ export function EmailSettingsForm({ activeEmail }: EmailSettingsFormProps) {
           type="button"
           variant="ghost"
           size="icon-sm"
+          disabled={isSaving}
           aria-label={isEditing ? "Hide email editor" : "Edit email address"}
           title={isEditing ? "Hide email editor" : "Edit email address"}
           onClick={toggleEditor}
