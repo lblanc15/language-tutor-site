@@ -26,7 +26,12 @@ import { ArrowLeft, Check, LoaderCircle, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  isTurnstileConfigured,
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from "@/app/components/client/TurnstileWidget";
 import { ContactNotesSection } from "./enrollment-request/ContactNotesSection";
 import { formatTuitionRate } from "./enrollment-request/FormPrimitives";
 import { ScheduleTuitionSection } from "./enrollment-request/ScheduleTuitionSection";
@@ -65,6 +70,8 @@ export const EnrollmentRegistrationForm = () => {
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsError, setSettingsError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<TurnstileWidgetHandle | null>(null);
   const [location, setLocation] = useState<LocationState>({
     countries: [],
     mode: "loading",
@@ -352,13 +359,24 @@ export const EnrollmentRegistrationForm = () => {
   const enrollmentIsValid = isValid;
 
   const onSubmit = async (data: EnrollmentSubmission) => {
+    if (isTurnstileConfigured && !turnstileToken) {
+      setSubmission((current) => ({
+        ...current,
+        error: "Please complete the verification check before submitting.",
+      }));
+      return;
+    }
+
     setSubmission((current) => ({ ...current, error: "" }));
 
     try {
       const response = await fetch("/api/enrollment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
       });
       let payload: unknown;
       try {
@@ -378,8 +396,12 @@ export const EnrollmentRegistrationForm = () => {
         throw new Error("The enrollment request returned an unexpected response.");
       }
 
+      setTurnstileToken("");
+      turnstileRef.current?.reset();
       setSubmission((current) => ({ ...current, succeeded: true, dialogOpen: true }));
     } catch (error) {
+      setTurnstileToken("");
+      turnstileRef.current?.reset();
       setSubmission((current) => ({
         ...current,
         error: error instanceof Error ? error.message : "Unable to submit your enrollment request right now.",
@@ -559,41 +581,57 @@ export const EnrollmentRegistrationForm = () => {
             />
             <ContactNotesSection form={form} values={values} update={update} />
 
-            <div className="flex flex-col-reverse items-start justify-between gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center">
-              <div className="min-w-0">
-                <p className="text-[10px] text-slate-500">Fields marked with <span className="text-red-700">*</span> are required.</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                  By submitting this request, you agree to our{" "}
-                  <Link href="/terms" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
-                    Terms &amp; Conditions
-                  </Link>{" "}
-                  and{" "}
-                  <Link href="/privacy" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
-                    Privacy Policy
-                  </Link>
-                  .
-                </p>
-                {isSubmitted && submitErrors.length > 0 && (
-                  <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-relaxed text-red-800">
-                    Please complete: {submitErrors.join(", ")}.
+            <div className="flex flex-col gap-4 border-t border-slate-200 pt-5">
+              <TurnstileWidget
+                ref={turnstileRef}
+                theme="light"
+                onVerify={(token) => setTurnstileToken(token)}
+                onExpire={() => setTurnstileToken("")}
+                onError={() => setTurnstileToken("")}
+              />
+              <div className="flex flex-col-reverse items-start justify-between gap-3 sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <p className="text-[10px] text-slate-500">Fields marked with <span className="text-red-700">*</span> are required.</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                    By submitting this request, you agree to our{" "}
+                    <Link href="/terms" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
+                      Terms &amp; Conditions
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/privacy" target="_blank" className="font-semibold text-blue-950 underline underline-offset-2 hover:text-red-800">
+                      Privacy Policy
+                    </Link>
+                    .
                   </p>
-                )}
-                {submissionError && (
-                  <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
-                    {submissionError}
-                  </p>
-                )}
+                  {isSubmitted && submitErrors.length > 0 && (
+                    <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-relaxed text-red-800">
+                      Please complete: {submitErrors.join(", ")}.
+                    </p>
+                  )}
+                  {submissionError && (
+                    <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                      {submissionError}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  type="submit"
+                  disabled={
+                    !enrollmentIsValid ||
+                    settingsLoading ||
+                    Boolean(settingsError) ||
+                    isSubmitting ||
+                    submissionSucceeded ||
+                    (isTurnstileConfigured && !turnstileToken)
+                  }
+                  className="h-10 shrink-0 gap-2 bg-red-800 px-5 text-xs font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+                >
+                  {isSubmitting
+                    ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    : <Send size={14} aria-hidden="true" />}
+                  {isSubmitting ? "Submitting..." : submissionSucceeded ? "Request Submitted" : "Submit Enrollment Request"}
+                </Button>
               </div>
-              <Button
-                type="submit"
-                disabled={!enrollmentIsValid || settingsLoading || Boolean(settingsError) || isSubmitting || submissionSucceeded}
-                className="h-10 shrink-0 gap-2 bg-red-800 px-5 text-xs font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-              >
-                {isSubmitting
-                  ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                  : <Send size={14} aria-hidden="true" />}
-                {isSubmitting ? "Submitting..." : submissionSucceeded ? "Request Submitted" : "Submit Enrollment Request"}
-              </Button>
             </div>
           </form>
         </section>

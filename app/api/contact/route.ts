@@ -8,6 +8,7 @@ import { contactFormSchema } from "@/lib/contact/schema";
 import { getDb } from "@/lib/db";
 import { contactInquiryTopics, contactSubmissions } from "@/lib/db/schema";
 import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { requireTurnstileVerification } from "@/lib/turnstile";
 
 export async function POST(request: Request) {
   try {
@@ -17,6 +18,12 @@ export async function POST(request: Request) {
       "Please check the submitted contact details.",
     );
     if (!parsed.success) return parsed.response;
+
+    const turnstileError = await requireTurnstileVerification(
+      request,
+      parsed.data.turnstileToken,
+    );
+    if (turnstileError) return turnstileError;
 
     const { name, email, inquiryTopic, message } = parsed.data;
 

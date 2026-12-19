@@ -15,6 +15,7 @@ import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/en
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 import { formatEnrollmentScheduleLabel, formatEnrollmentStartDate } from "@/lib/settings/enrollment-days";
+import { requireTurnstileVerification } from "@/lib/turnstile";
 import { formatTuitionRate } from "@/lib/utils";
 
 function nullableText(value: string) {
@@ -28,6 +29,12 @@ export async function POST(request: Request) {
     "Please review the submitted enrollment details.",
   );
   if (!parsed.success) return parsed.response;
+
+  const turnstileError = await requireTurnstileVerification(
+    request,
+    parsed.data.turnstileToken,
+  );
+  if (turnstileError) return turnstileError;
 
   const values = parsed.data;
 
