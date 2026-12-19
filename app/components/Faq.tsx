@@ -88,7 +88,7 @@ const faqs = [
     title: "How can I enroll?",
     desc: (
       <>
-        To enroll please fill out our enrollment form: <a className="text-destructive/60 font-semibold" href="https://forms.gle/MfadAgmc2uE2QqL27" target="_blank" rel="noopener noreferrer">https://forms.gle/MfadAgmc2uE2QqL27</a> or send us a message at: <a className="text-destructive/60 font-semibold" href="https://www.facebook.com/ricospanishacademy" target="_blank" rel="noopener noreferrer">https://www.facebook.com/ricospanishacademy</a>
+        To enroll please fill out our enrollment form: <a className="text-destructive/60 font-semibold" href="https://forms.gle/KTeTXc8t51gGvS1y7" target="_blank" rel="noopener noreferrer">https://forms.gle/KTeTXc8t51gGvS1y7</a> or send us a message at: <a className="text-destructive/60 font-semibold" href="https://www.facebook.com/ricospanishacademy" target="_blank" rel="noopener noreferrer">https://www.facebook.com/ricospanishacademy</a>
       </>
     )
   },
