@@ -74,7 +74,19 @@ export function AdminDialog({
             </DialogDescription>
           </DialogHeader>
         </div>
-        {onSubmit ? <form onSubmit={onSubmit}>{body}</form> : body}
+        {onSubmit ? (
+          <form
+            onSubmit={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
+              onSubmit(event);
+            }}
+          >
+            {body}
+          </form>
+        ) : body}
       </DialogContent>
     </Dialog>
   );

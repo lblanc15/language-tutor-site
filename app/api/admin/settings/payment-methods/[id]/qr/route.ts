@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { paymentMethodQrs, paymentMethods } from "@/lib/db/schema";
-import { getBucket } from "@/lib/r2";
+import { storagePort } from "@/lib/ports";
 
 export async function GET(
   request: Request,
@@ -50,15 +50,14 @@ export async function GET(
       return NextResponse.json({ error: "QR code not found." }, { status: 404 });
     }
 
-    const bucket = await getBucket();
-    const object = await bucket.get(qrCodeKey);
+    const object = await storagePort.get(qrCodeKey);
     if (!object) {
       return NextResponse.json({ error: "QR code file not found." }, { status: 404 });
     }
 
     return new Response(object.body, {
       headers: {
-        "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
+        "Content-Type": object.contentType ?? "application/octet-stream",
         "Cache-Control": "private, no-store",
       },
     });

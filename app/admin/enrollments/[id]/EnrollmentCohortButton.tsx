@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useAdminBusy } from "@/app/admin/_components/AdminBusyContext";
 import { AdminDialog, AdminDialogFooterActions } from "@/app/admin/_components/AdminDialog";
 import { ADMIN_PRIMARY_BUTTON_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
@@ -27,11 +28,14 @@ export function EnrollmentCohortButton({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { isAnyBusy, setBusy } = useAdminBusy("cohort-status");
 
   const nextValue = !isEnrolled;
 
   const handleConfirm = async () => {
+    if (saving || isAnyBusy) return;
     setSaving(true);
+    setBusy(true);
     setError("");
 
     try {
@@ -63,6 +67,7 @@ export function EnrollmentCohortButton({
       setError("Unable to update cohort status.");
     } finally {
       setSaving(false);
+      setBusy(false);
     }
   };
 
@@ -71,7 +76,7 @@ export function EnrollmentCohortButton({
       <Button
         type="button"
         variant={isEnrolled ? "outline" : "default"}
-        disabled={!isEnrolled && !canConfirm}
+        disabled={isAnyBusy || (!isEnrolled && !canConfirm)}
         title={!isEnrolled && !canConfirm ? disabledReason : undefined}
         onClick={() => {
           setError("");

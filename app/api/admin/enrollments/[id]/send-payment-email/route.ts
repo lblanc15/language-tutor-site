@@ -13,7 +13,7 @@ import {
   paymentMethodQrs,
   paymentMethods,
 } from "@/lib/db/schema";
-import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { emailPort } from "@/lib/ports";
 import { formatTuitionRate } from "@/lib/utils";
 
 const requestSchema = z.object({
@@ -63,7 +63,7 @@ export async function POST(
       );
     }
 
-    const emailConfig = await getPlunkEmailConfig();
+    const emailConfig = await emailPort.getConfig();
     if (!emailConfig.ok) {
       return NextResponse.json(
         { error: "Email delivery is not configured (check Plunk API key and admin email)." },
@@ -163,18 +163,47 @@ export async function POST(
         }
       }
 
-      const [inserted] = await db
-        .insert(enrollmentPaymentLinks)
-        .values({
-          enrollmentRequestId: enrollment.id,
-          referenceId: crypto.randomUUID(),
-          kind,
-          sequence,
-          amount,
-          emailSentAt: null,
-        })
-        .returning();
-      link = inserted;
+      try {
+        const [inserted] = await db
+          .insert(enrollmentPaymentLinks)
+          .values({
+            enrollmentRequestId: enrollment.id,
+            referenceId: crypto.randomUUID(),
+            kind,
+            sequence,
+            amount,
+            emailSentAt: null,
+          })
+          .returning();
+        link = inserted;
+      } catch (insertError) {
+        const causeMessage = insertError instanceof Error && insertError.cause instanceof Error
+          ? insertError.cause.message
+          : "";
+        const fullMessage = `${insertError instanceof Error ? insertError.message : ""} ${causeMessage}`.toLowerCase();
+        if (!fullMessage.includes("unique")) {
+          throw insertError;
+        }
+        const [concurrentLink] = await db
+          .select()
+          .from(enrollmentPaymentLinks)
+          .where(
+            and(
+              eq(enrollmentPaymentLinks.enrollmentRequestId, enrollment.id),
+              eq(enrollmentPaymentLinks.kind, kind),
+              eq(enrollmentPaymentLinks.sequence, sequence),
+            ),
+          )
+          .limit(1);
+        if (!concurrentLink) throw insertError;
+        if (concurrentLink.isPaid) {
+          return NextResponse.json(
+            { error: "This payment stage is already marked as paid." },
+            { status: 400 },
+          );
+        }
+        link = concurrentLink;
+      }
     }
 
     const paymentStageLabel = kind === "down_payment"
@@ -199,7 +228,7 @@ export async function POST(
       }),
     );
 
-    const sent = await sendPlunkEmail(emailConfig.apiKey, {
+    const sent = await emailPort.send({
       to: enrollment.email,
       subject: `Complete Your ${paymentStageLabel} (${enrollment.batchName ?? enrollment.tuitionPlan}) | Academia de Español Rico`,
       body: paymentEmailHtml,

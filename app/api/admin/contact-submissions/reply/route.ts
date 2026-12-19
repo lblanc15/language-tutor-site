@@ -6,7 +6,7 @@ import { ContactReplyEmail } from "@/app/email-templates/plunk";
 import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import { contactSubmissionReplies, contactSubmissions } from "@/lib/db/schema";
-import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { emailPort } from "@/lib/ports";
 
 const replySchema = z.object({
   submissionId: z.number().int().positive(),
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const emailConfig = await getPlunkEmailConfig();
+    const emailConfig = await emailPort.getConfig();
     if (!emailConfig.ok) {
       return NextResponse.json(
         {
@@ -57,21 +57,49 @@ export async function POST(request: Request) {
     const emailHtml = await render(
       ContactReplyEmail({ name: submission.name, message: parsed.data.message }),
     );
-    const sent = await sendPlunkEmail(emailConfig.apiKey, {
-      to: submission.email,
-      subject: "Re: Your inquiry | Academia de Espanol Rico",
-      body: emailHtml,
-      reply: emailConfig.adminEmail,
-    });
 
-    if (!sent) {
-      return NextResponse.json({ error: "Plunk could not send the reply." }, { status: 502 });
+    let claimedReplyId: number;
+    try {
+      const [insertedReply] = await db
+        .insert(contactSubmissionReplies)
+        .values({
+          submissionId: submission.id,
+          message: parsed.data.message,
+        })
+        .returning({ id: contactSubmissionReplies.id });
+      claimedReplyId = insertedReply.id;
+    } catch (insertError) {
+      const causeMessage = insertError instanceof Error && insertError.cause instanceof Error
+        ? insertError.cause.message
+        : "";
+      const fullMessage = `${insertError instanceof Error ? insertError.message : ""} ${causeMessage}`.toLowerCase();
+      if (fullMessage.includes("unique")) {
+        return NextResponse.json(
+          { error: "A reply has already been sent. Continue the thread via personal email." },
+          { status: 409 },
+        );
+      }
+      throw insertError;
     }
 
-    await db.insert(contactSubmissionReplies).values({
-      submissionId: submission.id,
-      message: parsed.data.message,
-    });
+    let sent = false;
+    try {
+      sent = await emailPort.send({
+        to: submission.email,
+        subject: "Re: Your inquiry | Academia de Espanol Rico",
+        body: emailHtml,
+        reply: emailConfig.adminEmail,
+      });
+    } catch {
+      sent = false;
+    }
+
+    if (!sent) {
+      await db
+        .delete(contactSubmissionReplies)
+        .where(eq(contactSubmissionReplies.id, claimedReplyId));
+      return NextResponse.json({ error: "Plunk could not send the reply." }, { status: 502 });
+    }
 
     return NextResponse.json({ success: true });
   } catch {

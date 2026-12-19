@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BadgeCheck, Check, LoaderCircle, Mail, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useAdminBusy } from "@/app/admin/_components/AdminBusyContext";
 import { ADMIN_CARD_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
 import { formatTuitionRate, readJsonResponse } from "@/lib/utils";
@@ -31,10 +32,13 @@ export function EnrollmentPaymentStagesCard({
   const router = useRouter();
   const [stages, setStages] = useState<PaymentStageItem[]>(initialStages);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const { isAnyBusy, setBusy } = useAdminBusy("payment-stages");
 
   const handleSendEmail = async (stage: PaymentStageItem) => {
+    if (busyKey !== null || isAnyBusy) return;
     const key = `send-${stage.kind}-${stage.sequence}`;
     setBusyKey(key);
+    setBusy(true);
 
     try {
       const response = await fetch(`/api/admin/enrollments/${enrollmentUuid}/send-payment-email`, {
@@ -74,12 +78,15 @@ export function EnrollmentPaymentStagesCard({
       toast.error("Unable to generate payment link.");
     } finally {
       setBusyKey(null);
+      setBusy(false);
     }
   };
 
   const handleTogglePaid = async (stage: PaymentStageItem, nextPaid: boolean) => {
+    if (busyKey !== null || isAnyBusy) return;
     const key = `paid-${stage.kind}-${stage.sequence}`;
     setBusyKey(key);
+    setBusy(true);
 
     try {
       const response = await fetch(`/api/admin/enrollments/${enrollmentUuid}/payment-stages`, {
@@ -121,6 +128,7 @@ export function EnrollmentPaymentStagesCard({
       toast.error("Unable to update payment stage.");
     } finally {
       setBusyKey(null);
+      setBusy(false);
     }
   };
 
@@ -194,7 +202,7 @@ export function EnrollmentPaymentStagesCard({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busyKey !== null || !prevStagePaid}
+                    disabled={busyKey !== null || isAnyBusy || !prevStagePaid}
                     title={!prevStagePaid ? "Mark the previous stage as paid first" : undefined}
                     onClick={() => void handleSendEmail(stage)}
                     className="h-7 gap-1 rounded-md border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
@@ -213,7 +221,7 @@ export function EnrollmentPaymentStagesCard({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busyKey !== null || (!stageIsPaid && !prevStagePaid) || (stageIsPaid && nextStagePaid)}
+                    disabled={busyKey !== null || isAnyBusy || (!stageIsPaid && !prevStagePaid) || (stageIsPaid && nextStagePaid)}
                     title={
                       !stageIsPaid && !prevStagePaid
                         ? "Mark the previous stage as paid first"

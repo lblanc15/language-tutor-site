@@ -20,6 +20,7 @@ import {
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { formatTuitionRate } from "@/lib/utils";
+import { AdminBusyProvider } from "../../_components/AdminBusyContext";
 import {
   ADMIN_CARD_CLASS,
   ADMIN_ERROR_BANNER_CLASS,
@@ -281,7 +282,8 @@ export default async function EnrollmentRequestDetailPage({
     : `${request.cityMunicipality}, ${request.province}`;
 
   return (
-    <div className="space-y-6">
+    <AdminBusyProvider>
+      <div className="space-y-6">
       <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
         <Link
           href="/admin/submissions/enrollments"
@@ -583,5 +585,6 @@ export default async function EnrollmentRequestDetailPage({
         </aside>
       </div>
     </div>
+    </AdminBusyProvider>
   );
 }

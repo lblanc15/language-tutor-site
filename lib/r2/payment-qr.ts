@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { getDb } from "@/lib/db";
 import { paymentMethodQrs } from "@/lib/db/schema";
-import { getBucket } from "@/lib/r2";
+import { storagePort } from "@/lib/ports";
 
 const MAX_QR_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 
@@ -60,10 +60,11 @@ export function validateQrCodeFile(file: File): ValidatedQrUpload {
  * Uploads a validated QR code image to R2 and returns its object key.
  */
 export async function uploadPaymentMethodQr(file: File, ext: string): Promise<string> {
-  const bucket = await getBucket();
   const key = `payment-methods/${crypto.randomUUID()}.${ext}`;
-  await bucket.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type },
+  await storagePort.put({
+    key,
+    body: await file.arrayBuffer(),
+    contentType: file.type,
   });
   return key;
 }
@@ -74,8 +75,7 @@ export async function uploadPaymentMethodQr(file: File, ext: string): Promise<st
 export async function deletePaymentMethodQr(key: string | null | undefined): Promise<void> {
   if (!key) return;
   try {
-    const bucket = await getBucket();
-    await bucket.delete(key);
+    await storagePort.delete(key);
   } catch (error) {
     console.error("Unable to delete R2 payment QR object:", key, error);
   }
@@ -89,13 +89,18 @@ export async function syncPaymentMethodQrSlots({
   db,
   paymentMethodId,
   formData,
+  preStatements = [],
 }: {
   db: Awaited<ReturnType<typeof getDb>>;
   paymentMethodId: number;
   formData: FormData;
+  preStatements?: Array<Parameters<typeof db.batch>[0][number]>;
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const rawSlots = formData.get("qrSlots");
   if (typeof rawSlots !== "string" || !rawSlots.trim()) {
+    if (preStatements.length > 0) {
+      await db.batch(preStatements as [typeof preStatements[0], ...typeof preStatements]);
+    }
     return { ok: true };
   }
 
@@ -144,6 +149,7 @@ export async function syncPaymentMethodQrSlots({
     .where(eq(paymentMethodQrs.paymentMethodId, paymentMethodId));
   const existingById = new Map(existingRows.map((row) => [row.id, row]));
   const keysToDelete: string[] = [];
+  const statements: Array<Parameters<typeof db.batch>[0][number]> = [...preStatements];
   const now = new Date();
 
   try {
@@ -153,14 +159,16 @@ export async function syncPaymentMethodQrSlots({
 
       if (slot.remove && !newKey) {
         if (existing) {
-          await db
-            .delete(paymentMethodQrs)
-            .where(
-              and(
-                eq(paymentMethodQrs.id, existing.id),
-                eq(paymentMethodQrs.paymentMethodId, paymentMethodId),
+          statements.push(
+            db
+              .delete(paymentMethodQrs)
+              .where(
+                and(
+                  eq(paymentMethodQrs.id, existing.id),
+                  eq(paymentMethodQrs.paymentMethodId, paymentMethodId),
+                ),
               ),
-            );
+          );
           keysToDelete.push(existing.qrCodeKey);
         }
         continue;
@@ -168,11 +176,45 @@ export async function syncPaymentMethodQrSlots({
 
       if (newKey) {
         if (existing) {
-          await db
+          statements.push(
+            db
+              .update(paymentMethodQrs)
+              .set({
+                amount: slot.amount,
+                qrCodeKey: newKey,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(paymentMethodQrs.id, existing.id),
+                  eq(paymentMethodQrs.paymentMethodId, paymentMethodId),
+                ),
+              ),
+          );
+          keysToDelete.push(existing.qrCodeKey);
+        } else {
+          statements.push(
+            db.insert(paymentMethodQrs).values({
+              paymentMethodId,
+              tuitionPlanId: slot.tuitionPlanId,
+              kind: slot.kind,
+              sequence: slot.sequence,
+              amount: slot.amount,
+              qrCodeKey: newKey,
+              createdAt: now,
+              updatedAt: now,
+            }),
+          );
+        }
+        continue;
+      }
+
+      if (existing) {
+        statements.push(
+          db
             .update(paymentMethodQrs)
             .set({
               amount: slot.amount,
-              qrCodeKey: newKey,
               updatedAt: now,
             })
             .where(
@@ -180,44 +222,19 @@ export async function syncPaymentMethodQrSlots({
                 eq(paymentMethodQrs.id, existing.id),
                 eq(paymentMethodQrs.paymentMethodId, paymentMethodId),
               ),
-            );
-          keysToDelete.push(existing.qrCodeKey);
-        } else {
-          await db.insert(paymentMethodQrs).values({
-            paymentMethodId,
-            tuitionPlanId: slot.tuitionPlanId,
-            kind: slot.kind,
-            sequence: slot.sequence,
-            amount: slot.amount,
-            qrCodeKey: newKey,
-            createdAt: now,
-            updatedAt: now,
-          });
-        }
-        continue;
-      }
-
-      if (existing) {
-        await db
-          .update(paymentMethodQrs)
-          .set({
-            amount: slot.amount,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(paymentMethodQrs.id, existing.id),
-              eq(paymentMethodQrs.paymentMethodId, paymentMethodId),
             ),
-          );
+        );
       }
+    }
+
+    if (statements.length > 0) {
+      await db.batch(statements as [typeof statements[0], ...typeof statements]);
     }
 
     await Promise.all(keysToDelete.map((key) => deletePaymentMethodQr(key)));
     return { ok: true };
   } catch (error) {
     await Promise.all(newlyUploadedKeys.map((key) => deletePaymentMethodQr(key)));
-    console.error("Unable to save payment QR slots:", error);
-    return { ok: false, status: 500, error: "Unable to save payment QR codes." };
+    throw error;
   }
 }

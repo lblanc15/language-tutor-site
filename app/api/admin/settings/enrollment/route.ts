@@ -73,7 +73,11 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
-    const existingPlans = await db.select({ id: enrollmentTuitionPlans.id }).from(enrollmentTuitionPlans);
+    const [existingPlans, existingProficiency, existingReasons] = await Promise.all([
+      db.select({ id: enrollmentTuitionPlans.id }).from(enrollmentTuitionPlans),
+      db.select({ id: enrollmentProficiencyOptions.id }).from(enrollmentProficiencyOptions),
+      db.select({ id: enrollmentLearningReasons.id }).from(enrollmentLearningReasons),
+    ]);
     const existingPlanIds = new Set(existingPlans.map((plan) => plan.id));
 
     const keptPlanIds = new Set(
@@ -83,10 +87,47 @@ export async function POST(request: Request) {
     );
     const removedPlanIds = [...existingPlanIds].filter((id) => !keptPlanIds.has(id));
 
+    const buildOptionStatements = (
+      table: typeof enrollmentProficiencyOptions | typeof enrollmentLearningReasons,
+      existingRows: { id: number }[],
+      incoming: z.infer<typeof optionSchema>[],
+    ) => {
+      const existingIds = new Set(existingRows.map((row) => row.id));
+      const keptIds = new Set(
+        incoming
+          .map((option) => option.id)
+          .filter((id): id is number => typeof id === "number" && existingIds.has(id)),
+      );
+      const removedIds = [...existingIds].filter((id) => !keptIds.has(id));
+      return [
+        ...(removedIds.length > 0 ? [db.delete(table).where(inArray(table.id, removedIds))] : []),
+        ...incoming.map((option) => {
+          if (typeof option.id === "number" && existingIds.has(option.id)) {
+            return db
+              .update(table)
+              .set({
+                name: option.name,
+                active: option.active,
+                sortOrder: option.sortOrder,
+              })
+              .where(eq(table.id, option.id));
+          }
+          return db.insert(table).values({
+            name: option.name,
+            active: option.active,
+            sortOrder: option.sortOrder,
+          });
+        }),
+      ];
+    };
+
     const planStatements = [
       ...(removedPlanIds.length > 0
         ? [db.delete(enrollmentTuitionPlans).where(inArray(enrollmentTuitionPlans.id, removedPlanIds))]
         : []),
+      db.update(enrollmentTuitionPlans)
+        .set({ featured: false })
+        .where(eq(enrollmentTuitionPlans.featured, true)),
       ...parsed.data.tuitionPlans.map((plan) => {
         const downPayment = plan.numberOfPayments > 1 ? plan.downPayment : 0;
         const installmentDueSessions = plan.numberOfPayments > 1
@@ -127,32 +168,12 @@ export async function POST(request: Request) {
 
     const statements = [
       ...planStatements,
-      db.delete(enrollmentProficiencyOptions),
-      db.delete(enrollmentLearningReasons),
-      ...(parsed.data.proficiencyLevels.length > 0
-        ? [
-            db.insert(enrollmentProficiencyOptions).values(
-              parsed.data.proficiencyLevels.map((option) => ({
-                name: option.name,
-                active: option.active,
-                sortOrder: option.sortOrder,
-              })),
-            ),
-          ]
-        : []),
-      ...(parsed.data.learningReasons.length > 0
-        ? [
-            db.insert(enrollmentLearningReasons).values(
-              parsed.data.learningReasons.map((option) => ({
-                name: option.name,
-                active: option.active,
-                sortOrder: option.sortOrder,
-              })),
-            ),
-          ]
-        : []),
+      ...buildOptionStatements(enrollmentProficiencyOptions, existingProficiency, parsed.data.proficiencyLevels),
+      ...buildOptionStatements(enrollmentLearningReasons, existingReasons, parsed.data.learningReasons),
     ];
-    await db.batch(statements as [typeof statements[0], ...typeof statements]);
+    if (statements.length > 0) {
+      await db.batch(statements as [typeof statements[0], ...typeof statements]);
+    }
 
     const updatedSettings = await getEnrollmentSettings();
     return NextResponse.json({

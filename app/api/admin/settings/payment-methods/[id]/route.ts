@@ -55,19 +55,20 @@ export async function PATCH(
   const nextActive = typeof rawActive === "string" ? rawActive !== "false" : existing.active;
 
   try {
-    await db
-      .update(paymentMethods)
-      .set({
-        name: nextName,
-        active: nextActive,
-        updatedAt: new Date(),
-      })
-      .where(eq(paymentMethods.id, id));
-
     const syncResult = await syncPaymentMethodQrSlots({
       db,
       paymentMethodId: id,
       formData,
+      preStatements: [
+        db
+          .update(paymentMethods)
+          .set({
+            name: nextName,
+            active: nextActive,
+            updatedAt: new Date(),
+          })
+          .where(eq(paymentMethods.id, id)),
+      ],
     });
     if (!syncResult.ok) {
       return NextResponse.json({ error: syncResult.error }, { status: syncResult.status });

@@ -46,6 +46,7 @@ export function ContactInquiryTopicManager({ initialTopics }: ContactInquiryTopi
 
   const handleAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isAdding) return;
     const trimmedTopic = topic.trim();
     if (!trimmedTopic) {
       setDialogError("Enter a topic before adding it.");

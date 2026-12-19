@@ -10,7 +10,7 @@ import {
   enrollmentRequests,
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
-import { getPlunkEmailConfig, sendPlunkEmail } from "@/lib/email/send-plunk-email";
+import { emailPort } from "@/lib/ports";
 import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
       (env.EMAIL_NOTIFICATIONS_ENABLED || process.env.EMAIL_NOTIFICATIONS_ENABLED)?.trim() === "true";
 
     if (emailNotificationsEnabled) {
-      const emailConfig = await getPlunkEmailConfig();
+      const emailConfig = await emailPort.getConfig();
       if (!emailConfig.ok) {
         return NextResponse.json(
           { error: "Your enrollment was saved, but payment email delivery is temporarily unavailable." },
@@ -176,7 +176,7 @@ export async function POST(request: Request) {
         }),
       );
 
-      const sent = await sendPlunkEmail(emailConfig.apiKey, {
+      const sent = await emailPort.send({
         to: values.email,
         subject: "Registration Received | Academia de Español Rico",
         body: acknowledgmentEmailHtml,

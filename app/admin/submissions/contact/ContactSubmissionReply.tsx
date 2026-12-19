@@ -6,6 +6,7 @@ import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { readJsonResponse } from "@/lib/utils";
+import { useAdminBusy } from "../../_components/AdminBusyContext";
 import { AdminDialog, AdminDialogFooterActions } from "../../_components/AdminDialog";
 import { ADMIN_TEXTAREA_CLASS } from "../../_components/AdminUI";
 
@@ -27,10 +28,11 @@ export function ContactSubmissionReply({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const { isAnyBusy, setBusy } = useAdminBusy(`reply-${submissionId}`);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (hasReplied) return;
+    if (hasReplied || isSending || isAnyBusy) return;
     const trimmedMessage = message.trim();
 
     if (!trimmedMessage) {
@@ -40,6 +42,7 @@ export function ContactSubmissionReply({
 
     setError("");
     setIsSending(true);
+    setBusy(true);
 
     try {
       const response = await fetch("/api/admin/contact-submissions/reply", {
@@ -62,6 +65,7 @@ export function ContactSubmissionReply({
       setError("The reply could not be sent. Please try again.");
     } finally {
       setIsSending(false);
+      setBusy(false);
     }
   };
 
@@ -71,7 +75,7 @@ export function ContactSubmissionReply({
         type="button"
         variant="ghost"
         size="icon-sm"
-        disabled={hasReplied}
+        disabled={hasReplied || isAnyBusy}
         onClick={() => {
           setError("");
           setIsOpen(true);
