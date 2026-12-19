@@ -17,6 +17,11 @@ import {
 } from "@/components/ui/select";
 import { contactFormSchema, type ContactFormValues } from "@/lib/contact/schema";
 import { readJsonResponse } from "@/lib/utils";
+import {
+  isTurnstileConfigured,
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from "@/app/components/client/TurnstileWidget";
 import { z } from "zod";
 
 const topicsResponseSchema = z.object({
@@ -36,6 +41,8 @@ export const ContactForm = () => {
   const [isLoadingTopics, setIsLoadingTopics] = useState(false);
   const [hasLoadedTopics, setHasLoadedTopics] = useState(false);
   const [topicsError, setTopicsError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<TurnstileWidgetHandle | null>(null);
   const isLoadingTopicsRef = useRef(false);
   const {
     control,
@@ -98,26 +105,42 @@ export const ContactForm = () => {
   };
 
   const onSubmit = async (data: FormData) => {
+    if (isTurnstileConfigured && !turnstileToken) {
+      setError("root", {
+        message: "Please complete the verification check before submitting.",
+      });
+      return;
+    }
+
     try {
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
       });
 
       const result = await readJsonResponse<{ error?: string }>(response);
 
       if (!response.ok) {
+        setTurnstileToken("");
+        turnstileRef.current?.reset();
         setError("root", {
           message: result?.error ?? "Something went wrong. Please try again.",
         });
         return;
       }
 
+      setTurnstileToken("");
+      turnstileRef.current?.reset();
       reset();
     } catch {
+      setTurnstileToken("");
+      turnstileRef.current?.reset();
       setError("root", {
         message: "Could not reach the server. Please check your connection and try again.",
       });
@@ -126,7 +149,7 @@ export const ContactForm = () => {
 
   return (
     <>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className={`${isSubmitSuccessful ? 'hidden' : ''} w-full font-body text-blue-950/90`}>
+      <form onSubmit={(event) => void handleSubmit(onSubmit)(event)} noValidate className={`${isSubmitSuccessful ? 'hidden' : ''} w-full font-body text-blue-950/90`}>
         <div className="space-y-2">
           <Field data-invalid={!!errors.name}>
             <FieldLabel htmlFor="name" className="text-white/90 text-sm font-medium">Name</FieldLabel>
@@ -272,6 +295,14 @@ export const ContactForm = () => {
             </Link>
             .
           </p>
+          <TurnstileWidget
+            ref={turnstileRef}
+            theme="light"
+            onVerify={(token) => setTurnstileToken(token)}
+            onExpire={() => setTurnstileToken("")}
+            onError={() => setTurnstileToken("")}
+            className="pt-1"
+          />
           <Button
             type="submit"
             size="lg"
@@ -280,7 +311,8 @@ export const ContactForm = () => {
               !hasLoadedTopics ||
               isLoadingTopics ||
               topicsError.length > 0 ||
-              topics.length === 0
+              topics.length === 0 ||
+              (isTurnstileConfigured && !turnstileToken)
             }
             className="mt-2 font-body w-full text-xs py-5 font-bold bg-blue-950 hover:bg-blue-900 text-white"
           >

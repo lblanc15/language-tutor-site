@@ -69,7 +69,7 @@ export default function PrivacyPolicyPage() {
                 3. Data Sharing &amp; Service Providers
               </h2>
               <p>
-                We do not sell, rent, or trade your personal information. Your data is only processed by trusted infrastructure providers necessary to operate our website and deliver emails (such as Cloudflare for hosting/database storage and Plunk for transactional email delivery), as well as authorized AER administrators.
+                We do not sell, rent, or trade your personal information. Your data is only processed by trusted third-party infrastructure providers necessary to operate our website, protect against spam and abuse, and deliver transactional emails (such as cloud hosting, database, security, and email delivery services), as well as authorized AER administrators.
               </p>
             </section>
 

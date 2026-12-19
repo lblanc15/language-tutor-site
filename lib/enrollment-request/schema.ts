@@ -102,6 +102,7 @@ export const enrollmentSchema = z.object({
 
 export const enrollmentSubmissionSchema = z.object({
   batchId: z.number().int().positive().refine(Number.isSafeInteger, "Enrollment Batch"),
+  turnstileToken: z.string().trim().optional(),
   ...enrollmentDetailsSchema.shape,
 }).superRefine(refineEnrollmentDetails);
 
