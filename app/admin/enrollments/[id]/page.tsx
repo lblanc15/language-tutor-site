@@ -13,11 +13,13 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
+import { formatDeadlinePht } from "@/lib/enrollment/slots";
 import {
   enrollmentBatches,
   enrollmentPaymentLinks,
   enrollmentRequests,
   enrollmentTuitionPlans,
+  type EnrollmentSlotStatus,
 } from "@/lib/db/schema";
 import { formatTuitionRate } from "@/lib/utils";
 import { AdminBusyProvider } from "../../_components/AdminBusyContext";
@@ -26,8 +28,10 @@ import {
   ADMIN_ERROR_BANNER_CLASS,
 } from "../../_components/AdminUI";
 import { getFacebookHref, getNameInitials } from "../helpers";
+import { SLOT_STATUS_META } from "../slot-meta";
 import { EnrollmentCohortButton } from "./EnrollmentCohortButton";
 import { EnrollmentPaymentStatusButton } from "./EnrollmentPaymentStatusButton";
+import { EnrollmentSlotActions } from "./EnrollmentSlotActions";
 import {
   EnrollmentPaymentStagesCard,
   type PaymentStageItem,
@@ -129,10 +133,12 @@ export default async function EnrollmentRequestDetailPage({
     contactMethod: string;
     notes: string | null;
     status: keyof typeof statusMeta;
+    slotStatus: EnrollmentSlotStatus;
     isFullyPaid: boolean;
     paidVerifiedAt: Date | null;
     batchName: string | null;
   } | undefined;
+  let activeDeadlineText: string | null = null;
   const paymentStages: PaymentStageItem[] = [];
   let databaseError = false;
 
@@ -167,6 +173,7 @@ export default async function EnrollmentRequestDetailPage({
         contactMethod: enrollmentRequests.contactMethod,
         notes: enrollmentRequests.notes,
         status: enrollmentRequests.status,
+        slotStatus: enrollmentRequests.slotStatus,
         isFullyPaid: enrollmentRequests.isFullyPaid,
         paidVerifiedAt: enrollmentRequests.paidVerifiedAt,
         batchName: enrollmentBatches.name,
@@ -202,6 +209,10 @@ export default async function EnrollmentRequestDetailPage({
       const installmentAmounts = computeInstallmentAmounts(row.tuitionRate, downPaymentAmount, totalPayments);
       const isInstallment = totalPayments > 1;
       const linkMap = new Map(linkRows.map((l) => [`${l.kind}-${l.sequence}`, l]));
+      const activeUnpaidWithDeadline = linkRows.find((l) => !l.isPaid && !l.expiredAt && l.expiresAt);
+      if (activeUnpaidWithDeadline?.expiresAt) {
+        activeDeadlineText = formatDeadlinePht(activeUnpaidWithDeadline.expiresAt);
+      }
 
       if (isInstallment) {
         const dpLink = linkMap.get("down_payment-1");
@@ -297,8 +308,8 @@ export default async function EnrollmentRequestDetailPage({
       </div>
 
       <section className={`${ADMIN_CARD_CLASS} p-5 sm:p-6`}>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
             <div
               aria-hidden="true"
               className="flex size-12 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 font-heading text-base font-bold text-blue-950"
@@ -306,7 +317,7 @@ export default async function EnrollmentRequestDetailPage({
               {initials}
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-heading text-xl font-bold text-blue-950">
                   {request.fullName}
                 </h1>
@@ -314,28 +325,46 @@ export default async function EnrollmentRequestDetailPage({
                   <span className={`size-1.5 rounded-full ${statusInfo.dotClass}`} aria-hidden="true" />
                   {statusInfo.label}
                 </span>
+                <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${SLOT_STATUS_META[request.slotStatus].pillClass}`}>
+                  {SLOT_STATUS_META[request.slotStatus].detailLabel}
+                </span>
               </div>
-              <p className="mt-1 text-xs text-slate-500">
-                Submitted {submittedDate} · {submittedTime} · Ref #{refCode}
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Submitted {submittedDate} · {submittedTime}
                 {request.batchName ? ` · ${request.batchName}` : ""}
               </p>
+              {activeDeadlineText && (
+                <p className="mt-0.5 text-xs font-medium text-amber-800">
+                  Payment deadline: {activeDeadlineText}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <EnrollmentPaymentStatusButton
-              key={String(request.isFullyPaid)}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+            <EnrollmentSlotActions
+              key={request.slotStatus}
               enrollmentUuid={request.uuid}
-              initialIsFullyPaid={request.isFullyPaid}
+              slotStatus={request.slotStatus}
+              isFullyPaid={request.isFullyPaid}
             />
-            <EnrollmentCohortButton
-              key={`${request.status}-${String(canConfirmEnrollment)}`}
-              enrollmentUuid={request.uuid}
-              batchName={request.batchName}
-              initialIsEnrolled={isEnrolled}
-              canConfirm={canConfirmEnrollment}
-              disabledReason={confirmDisabledReason}
-            />
+            {(request.slotStatus === "HELD" || request.slotStatus === "CONFIRMED") && (
+              <>
+                <EnrollmentPaymentStatusButton
+                  key={String(request.isFullyPaid)}
+                  enrollmentUuid={request.uuid}
+                  initialIsFullyPaid={request.isFullyPaid}
+                />
+                <EnrollmentCohortButton
+                  key={`${request.status}-${String(canConfirmEnrollment)}`}
+                  enrollmentUuid={request.uuid}
+                  batchName={request.batchName}
+                  initialIsEnrolled={isEnrolled}
+                  canConfirm={canConfirmEnrollment}
+                  disabledReason={confirmDisabledReason}
+                />
+              </>
+            )}
           </div>
         </div>
       </section>

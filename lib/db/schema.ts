@@ -9,6 +9,9 @@ export type EnrollmentSubmissionStatus = (typeof enrollmentSubmissionStatus)[num
 export const enrollmentRequestStatus = enrollmentSubmissionStatus;
 export type EnrollmentRequestStatus = EnrollmentSubmissionStatus;
 
+export const enrollmentSlotStatus = ["HELD", "WAITLISTED", "CONFIRMED", "EXPIRED", "RELEASED"] as const;
+export type EnrollmentSlotStatus = (typeof enrollmentSlotStatus)[number];
+
 export const contactSubmissions = sqliteTable(
   "contact_submissions",
   {
@@ -83,6 +86,7 @@ export const enrollmentSchedules = sqliteTable(
     name: text("name").notNull(),
     startTime: text("start_time"),
     endTime: text("end_time"),
+    maxSlots: integer("max_slots").notNull().default(10),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
@@ -155,6 +159,13 @@ export type PaymentMethodQrKind = (typeof paymentMethodQrKind)[number];
 export const enrollmentDownPaymentSettings = sqliteTable("enrollment_down_payment_settings", {
   id: integer("id").primaryKey(),
   amount: integer("amount").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+export const enrollmentSlotSettings = sqliteTable("enrollment_slot_settings", {
+  id: integer("id").primaryKey(),
+  paymentWindowMinutes: integer("payment_window_minutes").notNull().default(2880),
+  acceptingEnrollments: integer("accepting_enrollments", { mode: "boolean" }).notNull().default(true),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
@@ -255,6 +266,9 @@ export const enrollmentRequests = sqliteTable(
     contactMethod: text("contact_method").notNull(),
     notes: text("notes"),
     batchId: integer("batch_id").references(() => enrollmentBatches.id),
+    scheduleId: integer("schedule_id").references(() => enrollmentSchedules.id, { onDelete: "set null" }),
+    slotStatus: text("slot_status", { enum: enrollmentSlotStatus }).notNull().default("HELD"),
+    waitlistedAt: integer("waitlisted_at", { mode: "timestamp_ms" }),
     status: text("status", { enum: enrollmentRequestStatus }).notNull().default("NEW"),
     isFullyPaid: integer("is_fully_paid", { mode: "boolean" }).notNull().default(false),
     paidVerifiedAt: integer("paid_verified_at", { mode: "timestamp_ms" }),
@@ -266,6 +280,7 @@ export const enrollmentRequests = sqliteTable(
     uniqueIndex("enrollment_requests_uuid_idx").on(table.uuid),
     index("enrollment_requests_created_at_idx").on(table.createdAt),
     index("enrollment_requests_status_idx").on(table.status),
+    index("enrollment_requests_batch_schedule_slot_idx").on(table.batchId, table.scheduleId, table.slotStatus),
   ],
 );
 
@@ -281,6 +296,8 @@ export const enrollmentPaymentLinks = sqliteTable(
     sequence: integer("sequence").notNull().default(1),
     amount: integer("amount").notNull().default(0),
     emailSentAt: integer("email_sent_at", { mode: "timestamp_ms" }),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    expiredAt: integer("expired_at", { mode: "timestamp_ms" }),
     isPaid: integer("is_paid", { mode: "boolean" }).notNull().default(false),
     paidAt: integer("paid_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),

@@ -13,6 +13,7 @@ import {
   getExpectedPaymentStageKeys,
   hasUnpaidPreviousStage,
 } from "@/lib/enrollment/payment-links";
+import { expireOverduePaymentLinks, isPaymentLinkExpired } from "@/lib/enrollment/slots";
 import { storagePort } from "@/lib/ports";
 
 const MIME_EXTENSIONS: Record<string, string> = {
@@ -48,6 +49,7 @@ export async function GET(
       ? await db
           .select({
             isFullyPaid: enrollmentRequests.isFullyPaid,
+            slotStatus: enrollmentRequests.slotStatus,
             paymentMethod: enrollmentRequests.paymentMethod,
             tuitionPlan: enrollmentRequests.tuitionPlan,
           })
@@ -57,6 +59,7 @@ export async function GET(
       : await db
           .select({
             isFullyPaid: enrollmentRequests.isFullyPaid,
+            slotStatus: enrollmentRequests.slotStatus,
             paymentMethod: enrollmentRequests.paymentMethod,
             tuitionPlan: enrollmentRequests.tuitionPlan,
           })
@@ -66,6 +69,21 @@ export async function GET(
 
     if (!enrollment || enrollment.isFullyPaid || paymentLink?.isPaid) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+
+    if (
+      enrollment.slotStatus === "EXPIRED"
+      || enrollment.slotStatus === "RELEASED"
+      || (paymentLink && isPaymentLinkExpired(paymentLink))
+    ) {
+      if (paymentLink && !paymentLink.expiredAt) {
+        try {
+          await expireOverduePaymentLinks(db, request.url);
+        } catch (expiryError) {
+          console.error("Lazy expiry check failed during QR fetch:", expiryError);
+        }
+      }
+      return NextResponse.json({ error: "Payment window has expired." }, { status: 410 });
     }
 
     const [method] = await db

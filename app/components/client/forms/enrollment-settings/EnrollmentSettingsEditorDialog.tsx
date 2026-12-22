@@ -209,18 +209,35 @@ export function EnrollmentSettingsEditorDialog({
 
       {editingItem?.type === "schedule" && (
         <div className="space-y-5">
-          <label className="block space-y-2 text-sm font-semibold text-slate-700">
-            Schedule name
-            <Input
-              autoFocus
-              maxLength={150}
-              disabled={saving}
-              value={editingItem.value.name}
-              onChange={(event) => dispatch({ type: "update-schedule-editor", patch: { name: event.target.value } })}
-              placeholder="Enter a schedule name"
-              className={ADMIN_INPUT_CLASS}
-            />
-          </label>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_140px]">
+            <label className="block space-y-2 text-sm font-semibold text-slate-700">
+              Schedule name
+              <Input
+                autoFocus
+                maxLength={150}
+                disabled={saving}
+                value={editingItem.value.name}
+                onChange={(event) => dispatch({ type: "update-schedule-editor", patch: { name: event.target.value } })}
+                placeholder="Enter a schedule name"
+                className={ADMIN_INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-2 text-sm font-semibold text-slate-700">
+              Max slots
+              <Input
+                type="number"
+                required
+                min="1"
+                max="500"
+                step="1"
+                disabled={saving}
+                value={editingItem.value.maxSlots || ""}
+                onChange={(event) => dispatch({ type: "update-schedule-editor", patch: { maxSlots: Number(event.target.value) } })}
+                placeholder="10"
+                className={ADMIN_INPUT_CLASS}
+              />
+            </label>
+          </div>
           <fieldset className="space-y-3">
             <legend className="text-sm font-semibold text-slate-700">Class days</legend>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

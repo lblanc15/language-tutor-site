@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { ArrowLeft, Mail, QrCode, Receipt, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Clock, Mail, QrCode, Receipt, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,8 +19,14 @@ import {
   hasUnpaidPreviousStage,
   parseInstallmentDueSessions,
 } from "@/lib/enrollment/payment-links";
+import {
+  expireOverduePaymentLinks,
+  formatDeadlinePht,
+  isPaymentLinkExpired,
+} from "@/lib/enrollment/slots";
 import { formatTuitionRate } from "@/lib/utils";
 import { CopyReferenceButton } from "./CopyReferenceButton";
+import { PaymentDeadlineBanner } from "./PaymentDeadlineBanner";
 import { PaymentQrActions } from "./PaymentQrActions";
 
 export const dynamic = "force-dynamic";
@@ -70,6 +76,7 @@ export default async function EnrollmentPayPage({
     tuitionPlan: string;
     tuitionRate: number;
     paymentMethod: string;
+    slotStatus: "HELD" | "WAITLISTED" | "CONFIRMED" | "EXPIRED" | "RELEASED";
     isFullyPaid: boolean;
     batchName: string | null;
   } | undefined;
@@ -77,6 +84,9 @@ export default async function EnrollmentPayPage({
   let amountDue = 0;
   let activeReferenceId = parsedUuid.data;
   let isLinkPaid = false;
+  let isExpired = false;
+  let deadlineText: string | null = null;
+  let expiresAtIso: string | null = null;
   const displayQrs: DisplayQr[] = [];
   let installmentHistory: InstallmentHistoryItem[] = [];
   let totalPaid = 0;
@@ -101,6 +111,7 @@ export default async function EnrollmentPayPage({
             tuitionPlan: enrollmentRequests.tuitionPlan,
             tuitionRate: enrollmentRequests.tuitionRate,
             paymentMethod: enrollmentRequests.paymentMethod,
+            slotStatus: enrollmentRequests.slotStatus,
             isFullyPaid: enrollmentRequests.isFullyPaid,
             batchName: enrollmentBatches.name,
           })
@@ -117,6 +128,7 @@ export default async function EnrollmentPayPage({
             tuitionPlan: enrollmentRequests.tuitionPlan,
             tuitionRate: enrollmentRequests.tuitionRate,
             paymentMethod: enrollmentRequests.paymentMethod,
+            slotStatus: enrollmentRequests.slotStatus,
             isFullyPaid: enrollmentRequests.isFullyPaid,
             batchName: enrollmentBatches.name,
           })
@@ -127,8 +139,32 @@ export default async function EnrollmentPayPage({
 
     enrollment = row;
     isLinkPaid = Boolean(paymentLink?.isPaid);
+    if (
+      enrollment
+      && !enrollment.isFullyPaid
+      && !isLinkPaid
+      && (
+        enrollment.slotStatus === "EXPIRED"
+        || enrollment.slotStatus === "RELEASED"
+        || (paymentLink && isPaymentLinkExpired(paymentLink))
+      )
+    ) {
+      isExpired = true;
+      if (paymentLink && !paymentLink.expiredAt) {
+        try {
+          await expireOverduePaymentLinks(db, process.env.NEXT_PUBLIC_SITE_URL || "https://www.ricospanishacademy.com");
+        } catch (expiryError) {
+          console.error("Lazy expiry check failed on pay page:", expiryError);
+        }
+      }
+    }
 
-    if (enrollment && !enrollment.isFullyPaid && !isLinkPaid) {
+    if (paymentLink?.expiresAt) {
+      deadlineText = formatDeadlinePht(paymentLink.expiresAt);
+      expiresAtIso = paymentLink.expiresAt.toISOString();
+    }
+
+    if (enrollment && !enrollment.isFullyPaid && !isLinkPaid && !isExpired) {
       const [method] = await db
         .select({
           id: paymentMethods.id,
@@ -308,6 +344,34 @@ export default async function EnrollmentPayPage({
     notFound();
   }
 
+  if (isExpired) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-xl items-center justify-center bg-[#faf8ff] px-4 py-12 font-body text-slate-900">
+        <div className="w-full rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm sm:p-8">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-red-50 text-red-800">
+            <Clock className="size-6" aria-hidden="true" />
+          </span>
+          <h1 className="mt-4 font-heading text-2xl font-bold text-blue-950">
+            Payment Window Expired
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            The payment deadline for this reservation has passed and your slot has been released. If you are still interested in joining{" "}
+            <span className="font-semibold text-blue-950">{enrollment.schedule}</span>, please reply to your enrollment email or contact our admissions team to request a reissued slot (subject to availability).
+          </p>
+          <div className="mt-6">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-800 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              Back to home
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   const firstName = enrollment.fullName.trim().split(/\s+/)[0] || "Student";
 
   return (
@@ -338,6 +402,12 @@ export default async function EnrollmentPayPage({
           <p className="text-sm text-slate-600">
             Hi <span className="font-semibold text-blue-950">{firstName}</span>, follow the steps below to settle your {stageLabel ? stageLabel.toLowerCase() : "tuition"} and confirm your slot.
           </p>
+          {deadlineText && expiresAtIso && (
+            <PaymentDeadlineBanner
+              expiresAtIso={expiresAtIso}
+              deadlineText={deadlineText}
+            />
+          )}
         </header>
 
         {/* Highlighted Reference Number & Amount Due */}

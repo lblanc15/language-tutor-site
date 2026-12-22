@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { LoaderCircle, QrCode, Star } from "lucide-react";
-import { ADMIN_INPUT_CLASS } from "@/app/admin/_components/AdminUI";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PAYMENT_WINDOW_PRESETS } from "@/lib/enrollment/slot-helpers";
 import { formatEnrollmentStartDate, formatEnrollmentTimeRange, formatEnrollmentWeekdays } from "@/lib/settings/enrollment-days";
 import { formatTuitionRate } from "@/lib/utils";
 import {
@@ -113,78 +114,135 @@ export function TuitionPlansSettingsSection({
 export function SchedulesSettingsSection({
   schedules,
   activeBatch,
+  paymentWindowMinutes,
+  slotSummaryByScheduleId,
   saving,
   savingAction,
   onEdit,
   onToggle,
   onDelete,
   onReorder,
-  onSaveBatchStartDate,
+  onSaveScheduleSettings,
 }: {
   schedules: Schedule[];
   activeBatch: EnrollmentBatch | null;
+  paymentWindowMinutes: number;
+  slotSummaryByScheduleId: Record<number, { occupied: number; maxSlots: number; waitlisted: number; overCapacity: boolean }>;
   saving: boolean;
   savingAction: string | null;
   onEdit: (schedule: Schedule) => void;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
   onReorder: (sourceId: number, targetId: number) => void;
-  onSaveBatchStartDate: (batchId: number, startDate: string) => void;
+  onSaveScheduleSettings: (updates: {
+    batchStartDate?: { batchId: number; startDate: string };
+    paymentWindowMinutes?: number;
+  }) => void;
 }) {
   const [draftState, setDraftState] = useState<{ batchKey: string; value: string } | null>(null);
+  const [windowDraft, setWindowDraft] = useState<{ base: number; value: number } | null>(null);
   const activeKey = activeBatch ? `${activeBatch.id}:${activeBatch.startDate}` : "";
   const batchStartDate = draftState && draftState.batchKey === activeKey
     ? draftState.value
     : (activeBatch?.startDate ?? "");
+  const selectedWindowMinutes = windowDraft && windowDraft.base === paymentWindowMinutes
+    ? windowDraft.value
+    : paymentWindowMinutes;
 
-  const isDirty = Boolean(activeBatch && batchStartDate !== activeBatch.startDate);
-  const isSavingStartDate = savingAction === "batch-start-date";
+  const isStartDateDirty = Boolean(activeBatch && batchStartDate !== activeBatch.startDate);
+  const isStartDateValid = !activeBatch || Boolean(batchStartDate);
+  const isWindowDirty = selectedWindowMinutes !== paymentWindowMinutes;
+
+  const isDirty = isStartDateDirty || isWindowDirty;
+  const isValid = isStartDateValid;
+  const isSavingBar = savingAction === "schedule-general-settings" || savingAction === "batch-start-date" || savingAction === "slot-window-minutes";
+
+  const presetItems = PAYMENT_WINDOW_PRESETS.map((preset) => ({
+    value: String(preset.minutes),
+    label: preset.label,
+  }));
 
   return (
     <div>
-      {activeBatch && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSaveBatchStartDate(activeBatch.id, batchStartDate);
-          }}
-          className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5 sm:flex-row sm:items-end sm:justify-between"
-        >
-          <label className="block flex-1 space-y-1.5 text-xs font-semibold text-slate-700">
-            <span>
-              Batch start date{" "}
-              <span className="font-normal text-slate-500">({activeBatch.name})</span>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isDirty || !isValid) return;
+          onSaveScheduleSettings({
+            ...(activeBatch && isStartDateDirty
+              ? { batchStartDate: { batchId: activeBatch.id, startDate: batchStartDate } }
+              : {}),
+            ...(isWindowDirty ? { paymentWindowMinutes: selectedWindowMinutes } : {}),
+          });
+        }}
+        className="border-b border-slate-200 bg-slate-50/70 px-5 py-3"
+      >
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          {activeBatch && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium leading-4 text-slate-500">
+                Batch start date{" "}
+                <span className="text-slate-400">({activeBatch.name})</span>
+              </span>
+              <Input
+                type="date"
+                required
+                disabled={saving}
+                value={batchStartDate}
+                onChange={(event) => setDraftState({ batchKey: activeKey, value: event.target.value })}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-0 text-xs font-normal leading-9 text-slate-700 shadow-none transition-colors focus-visible:border-red-700 focus-visible:ring-2 focus-visible:ring-red-100"
+              />
+            </label>
+          )}
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium leading-4 text-slate-500">
+              Payment deadline{" "}
+              <span className="text-slate-400">(duration to hold slot)</span>
             </span>
-            <Input
-              type="date"
-              required
+            <Select
               disabled={saving}
-              value={batchStartDate}
-              onChange={(event) => setDraftState({ batchKey: activeKey, value: event.target.value })}
-              className={`${ADMIN_INPUT_CLASS} h-9 max-w-xs`}
-            />
-          </label>
+              items={presetItems}
+              value={String(selectedWindowMinutes)}
+              onValueChange={(value) => {
+                if (typeof value !== "string") return;
+                setWindowDraft({ base: paymentWindowMinutes, value: Number(value) });
+              }}
+            >
+              <SelectTrigger className="!h-9 w-full items-center rounded-lg border border-slate-200 bg-white px-2.5 py-0 text-xs font-normal leading-none text-slate-700 shadow-none transition-colors focus-visible:border-red-700 focus-visible:ring-2 focus-visible:ring-red-100">
+                <SelectValue placeholder="Choose duration" />
+              </SelectTrigger>
+              <SelectContent align="start" className="border border-slate-200 bg-white font-body text-xs">
+                {PAYMENT_WINDOW_PRESETS.map((preset) => (
+                  <SelectItem key={preset.minutes} value={String(preset.minutes)} className="text-xs">
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Button
             type="submit"
             variant="outline"
             size="sm"
-            disabled={saving || !isDirty || !batchStartDate}
-            className="h-9 shrink-0 border-slate-300 bg-white px-3 text-xs font-semibold text-blue-950 hover:bg-slate-100 disabled:opacity-50"
+            disabled={saving || !isDirty || !isValid}
+            className="h-9 shrink-0 rounded-lg border-slate-200 bg-white px-3.5 text-[11px] font-medium text-slate-700 shadow-none hover:bg-slate-100 hover:text-blue-950 disabled:opacity-50"
           >
-            {isSavingStartDate ? (
+            {isSavingBar ? (
               <>
-                <LoaderCircle className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="mr-1.5 size-3 animate-spin" aria-hidden="true" />
                 Saving...
               </>
             ) : (
-              "Save start date"
+              "Save changes"
             )}
           </Button>
-        </form>
-      )}
+        </div>
+      </form>
       <SortableSettingsList items={schedules} onReorder={onReorder}>
         <ul className="divide-y divide-slate-100">
-          {schedules.map((schedule) => (
+          {schedules.map((schedule) => {
+            const summary = slotSummaryByScheduleId[schedule.id];
+            return (
             <SortableSettingsItem
               key={schedule.id}
               section="schedules"
@@ -202,6 +260,19 @@ export function SchedulesSettingsSection({
                       : "Set class days and time"}
                   </p>
                   <EnrollmentStatusBadge active={schedule.active} />
+                  <span
+                    className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      summary?.overCapacity
+                        ? "bg-red-50 text-red-800"
+                        : summary && summary.waitlisted > 0
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-blue-50 text-blue-900"
+                    }`}
+                  >
+                    {summary
+                      ? `${summary.occupied} / ${schedule.maxSlots} slots${summary.waitlisted > 0 ? ` · ${summary.waitlisted} waitlisted` : ""}${summary.overCapacity ? " (over)" : ""}`
+                      : `Max ${schedule.maxSlots} slots`}
+                  </span>
                 </div>
               </div>
               <SettingsItemActions
@@ -221,7 +292,8 @@ export function SchedulesSettingsSection({
                 onDelete={() => onDelete(schedule.id)}
               />
             </SortableSettingsItem>
-          ))}
+            );
+          })}
           {schedules.length === 0 && (
             <li className="px-5 py-6 text-center text-sm text-slate-500">No schedules yet. Use the add button to create one.</li>
           )}

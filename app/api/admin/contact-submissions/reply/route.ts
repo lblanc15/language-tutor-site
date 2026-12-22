@@ -98,7 +98,7 @@ export async function POST(request: Request) {
       await db
         .delete(contactSubmissionReplies)
         .where(eq(contactSubmissionReplies.id, claimedReplyId));
-      return NextResponse.json({ error: "Plunk could not send the reply." }, { status: 502 });
+      return NextResponse.json({ error: "Unable to send the reply right now. Please try again." }, { status: 502 });
     }
 
     return NextResponse.json({ success: true });

@@ -117,6 +117,7 @@ export async function PATCH(
     if (isPaid) nextPaidKeys.add(targetKey);
     else nextPaidKeys.delete(targetKey);
     const allStagesPaid = expectedKeys.every((key) => nextPaidKeys.has(key));
+    const confirmsSlot = isPaid && (kind === "down_payment" || allStagesPaid);
 
     const updateRequestStatement = db
       .update(enrollmentRequests)
@@ -124,6 +125,10 @@ export async function PATCH(
         isFullyPaid: allStagesPaid,
         paidVerifiedAt: allStagesPaid ? now : null,
         paidVerifiedBy: allStagesPaid ? (userId ?? null) : null,
+        ...(confirmsSlot ? { slotStatus: "CONFIRMED" as const, waitlistedAt: null } : {}),
+        ...(!isInstallment
+          ? { status: allStagesPaid ? ("ENROLLED" as const) : ("NEW" as const) }
+          : {}),
         updatedAt: now,
       })
       .where(eq(enrollmentRequests.id, enrollment.id));
