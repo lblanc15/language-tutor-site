@@ -13,6 +13,7 @@ import {
   paymentMethodQrs,
   paymentMethods,
 } from "@/lib/db/schema";
+import { formatDeadlinePht } from "@/lib/enrollment/slots";
 import { emailPort } from "@/lib/ports";
 import { formatTuitionRate } from "@/lib/utils";
 
@@ -66,7 +67,7 @@ export async function POST(
     const emailConfig = await emailPort.getConfig();
     if (!emailConfig.ok) {
       return NextResponse.json(
-        { error: "Email delivery is not configured (check Plunk API key and admin email)." },
+        { error: "Email delivery is not configured. Check your email provider settings." },
         { status: 503 },
       );
     }
@@ -225,6 +226,7 @@ export async function POST(
         paymentMethod: enrollment.paymentMethod,
         paymentUrl,
         paymentStageLabel,
+        paymentDeadlineText: link.expiresAt ? formatDeadlinePht(link.expiresAt) : undefined,
       }),
     );
 

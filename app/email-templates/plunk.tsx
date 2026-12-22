@@ -71,6 +71,7 @@ interface EnrollmentPaymentEmailProps {
   paymentMethod: string;
   paymentUrl: string;
   paymentStageLabel?: string;
+  paymentDeadlineText?: string;
 }
 
 export function EnrollmentPaymentEmail({
@@ -83,6 +84,7 @@ export function EnrollmentPaymentEmail({
   paymentMethod,
   paymentUrl,
   paymentStageLabel,
+  paymentDeadlineText,
 }: EnrollmentPaymentEmailProps) {
   return (
     <Html>
@@ -120,6 +122,11 @@ export function EnrollmentPaymentEmail({
             <Text style={{ fontSize: "13px", margin: "0", color: "#334155" }}>
               <strong>Payment Method:</strong> {paymentMethod}
             </Text>
+            {paymentDeadlineText && (
+              <Text style={{ fontSize: "13px", margin: "6px 0 0", color: "#991b1b" }}>
+                <strong>Payment Deadline:</strong> {paymentDeadlineText}
+              </Text>
+            )}
           </Section>
 
           <Section style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "14px 16px", margin: "16px 0" }}>
@@ -193,6 +200,7 @@ interface EnrollmentAcknowledgmentEmailProps {
   downPaymentFormatted?: string;
   installmentSchedule?: InstallmentScheduleItem[];
   paymentUrl: string;
+  paymentDeadlineText?: string;
 }
 
 export function EnrollmentAcknowledgmentEmail({
@@ -208,6 +216,7 @@ export function EnrollmentAcknowledgmentEmail({
   downPaymentFormatted,
   installmentSchedule,
   paymentUrl,
+  paymentDeadlineText,
 }: EnrollmentAcknowledgmentEmailProps) {
   const isInstallment = Boolean(installmentSchedule && installmentSchedule.length > 0);
 
@@ -389,7 +398,9 @@ export function EnrollmentAcknowledgmentEmail({
                 Registration status: Awaiting payment.
               </Text>
               <Text style={{ fontSize: "12px", lineHeight: "1.5", color: "#475569", margin: "0" }}>
-                Your slot is secured only after payment verification and official enrollment confirmation.
+                {paymentDeadlineText
+                  ? `Please complete your payment on or before ${paymentDeadlineText} to hold your slot. Unpaid reservations expire automatically after this deadline.`
+                  : "Your slot is secured only after payment verification and official enrollment confirmation."}
               </Text>
             </Section>
 

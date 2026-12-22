@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { NavigationItems } from "./client/NavigationItems";
 import Link from "next/link";
 
-export const Navigation = () => {
+export const Navigation = ({ acceptingEnrollments = true }: { acceptingEnrollments?: boolean }) => {
   return (
     <header className="hidden lg:flex justify-between items-center w-screen px-12 py-4 bg-slate-50 sticky top-0 z-50">
       <div className="flex gap-4 items-center">
@@ -17,9 +17,11 @@ export const Navigation = () => {
         </nav>
         <div className="flex items-center gap-2">
           <UserButton />
-          <Link href="/enrollment">
-            <Button className="font-body text-xs px-5 font-bold bg-red-800 hover:bg-red-500 text-white" size="lg">Enroll now</Button>
-          </Link>
+          {acceptingEnrollments && (
+            <Link href="/enrollment">
+              <Button className="font-body text-xs px-5 font-bold bg-red-800 hover:bg-red-500 text-white" size="lg">Enroll now</Button>
+            </Link>
+          )}
         </div>
       </div>
     </header>

@@ -56,6 +56,7 @@ export default async function AdminEnrolleesPage() {
       ) : (
         <EnrollmentRequestsTable
           requests={enrollees}
+          showSlotColumn={false}
           emptyMessage="No enrolled students yet."
         />
       )}

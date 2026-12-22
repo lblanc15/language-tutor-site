@@ -1,13 +1,13 @@
-import type { EnrollmentRequestStatus } from "@/lib/db/schema";
+import type { EnrollmentRequestStatus, EnrollmentSlotStatus } from "@/lib/db/schema";
 import { formatTuitionRate } from "@/lib/utils";
 import { ADMIN_CARD_CLASS } from "../../_components/AdminUI";
 import { EnrollmentRequestDelete } from "../../enrollments/EnrollmentRequestDelete";
 import {
   getEnrollmentRetentionDays,
-  getFacebookHref,
   getNameInitials,
   isEnrollmentEligibleForDeletion,
 } from "../../enrollments/helpers";
+import { SLOT_STATUS_META } from "../../enrollments/slot-meta";
 import { EnrollmentSubmissionRow } from "./EnrollmentSubmissionRow";
 
 export type EnrollmentRequestListItem = {
@@ -27,6 +27,8 @@ export type EnrollmentRequestListItem = {
   tuitionRate: number;
   paymentMethod: string;
   status: EnrollmentRequestStatus;
+  slotStatus?: EnrollmentSlotStatus;
+  waitlistedAt?: Date | null;
   isFullyPaid: boolean;
   batchName: string | null;
 };
@@ -54,9 +56,13 @@ function parseScheduleParts(schedule: string) {
 export function EnrollmentRequestsTable({
   requests,
   emptyMessage,
+  showPaymentColumn = true,
+  showSlotColumn = true,
 }: {
   requests: EnrollmentRequestListItem[];
   emptyMessage: string;
+  showPaymentColumn?: boolean;
+  showSlotColumn?: boolean;
 }) {
   if (requests.length === 0) {
     return (
@@ -66,17 +72,36 @@ export function EnrollmentRequestsTable({
     );
   }
 
+  const uniqueBatches = Array.from(
+    new Set(requests.map((request) => request.batchName).filter((name): name is string => Boolean(name))),
+  );
+  const headerBatchLabel = uniqueBatches.length === 1
+    ? uniqueBatches[0]
+    : uniqueBatches.length > 1
+      ? `${uniqueBatches.length} Batches`
+      : null;
+
   return (
     <div className={`mt-6 overflow-x-auto ${ADMIN_CARD_CLASS}`}>
+      {headerBatchLabel && (
+        <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-2.5">
+          <p className="font-heading text-xs font-bold uppercase tracking-wider text-blue-950">
+            {headerBatchLabel}
+          </p>
+        </div>
+      )}
       <table className="min-w-full text-left font-body text-sm">
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
           <tr>
             <th className="px-4 py-3.5 font-semibold">Received</th>
             <th className="px-4 py-3.5 font-semibold">Enrollee</th>
-            <th className="px-4 py-3.5 font-semibold">Facebook</th>
-            <th className="px-4 py-3.5 font-semibold">Batch</th>
             <th className="px-4 py-3.5 font-semibold">Tuition</th>
-            <th className="px-4 py-3.5 font-semibold">Fully Paid</th>
+            {showSlotColumn && (
+              <th className="px-4 py-3.5 font-semibold">Slot</th>
+            )}
+            {showPaymentColumn && (
+              <th className="px-4 py-3.5 font-semibold">Fully Paid</th>
+            )}
             <th className="px-4 py-3.5 font-semibold">Preferred Schedule</th>
             <th className="px-4 py-3.5 font-semibold">Address</th>
             <th className="px-4 py-3.5 text-right font-semibold">
@@ -87,7 +112,6 @@ export function EnrollmentRequestsTable({
         <tbody className="divide-y divide-slate-100 text-slate-700">
           {requests.map((request) => {
             const scheduleParts = parseScheduleParts(request.schedule);
-            const facebookHref = getFacebookHref(request.facebook);
             const canDelete = isEnrollmentEligibleForDeletion(request.status, request.createdAt);
             const retentionDays = getEnrollmentRetentionDays(request.status);
 
@@ -126,45 +150,49 @@ export function EnrollmentRequestsTable({
                     </div>
                   </div>
                 </td>
-                <td className="max-w-44 px-4 py-4 align-top text-xs text-slate-600">
-                  {facebookHref ? (
-                    <a
-                      href={facebookHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="break-all font-medium text-blue-950 underline decoration-slate-300 underline-offset-2 hover:text-red-800"
-                    >
-                      {request.facebook}
-                    </a>
-                  ) : (
-                    <span className="break-words">{request.facebook || "—"}</span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-4 align-top text-xs font-semibold text-slate-700">
-                  {request.batchName ?? "—"}
-                </td>
                 <td className="whitespace-nowrap px-4 py-4 align-top">
                   <p className="font-semibold text-blue-950">{request.tuitionPlan}</p>
                   <p className="text-xs font-medium text-slate-700">{formatTuitionRate(request.tuitionRate)}</p>
                   <p className="text-xs text-slate-500">{request.paymentMethod}</p>
                 </td>
-                <td className="whitespace-nowrap px-4 py-4 align-top">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                      request.isFullyPaid
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                        : "border-amber-200 bg-amber-50 text-amber-800"
-                    }`}
-                  >
+                {showSlotColumn && (
+                  <td className="whitespace-nowrap px-4 py-4 align-top">
+                    {request.slotStatus ? (() => {
+                      const meta = SLOT_STATUS_META[request.slotStatus];
+                      const Icon = meta.icon;
+                      return (
+                        <span
+                          title={meta.detailLabel}
+                          aria-label={meta.detailLabel}
+                          className={`inline-flex size-7 items-center justify-center rounded-full border ${meta.pillClass}`}
+                        >
+                          <Icon className="size-3.5" aria-hidden="true" />
+                        </span>
+                      );
+                    })() : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                )}
+                {showPaymentColumn && (
+                  <td className="whitespace-nowrap px-4 py-4 align-top">
                     <span
-                      className={`size-1.5 rounded-full ${
-                        request.isFullyPaid ? "bg-emerald-600" : "bg-amber-600"
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        request.isFullyPaid
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                          : "border-amber-200 bg-amber-50 text-amber-800"
                       }`}
-                      aria-hidden="true"
-                    />
-                    {request.isFullyPaid ? "Yes" : "No"}
-                  </span>
-                </td>
+                    >
+                      <span
+                        className={`size-1.5 rounded-full ${
+                          request.isFullyPaid ? "bg-emerald-600" : "bg-amber-600"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {request.isFullyPaid ? "Yes" : "No"}
+                    </span>
+                  </td>
+                )}
                 <td className="min-w-48 px-4 py-4 align-top">
                   <p className="font-medium text-slate-800">{scheduleParts.title}</p>
                   {scheduleParts.days && (

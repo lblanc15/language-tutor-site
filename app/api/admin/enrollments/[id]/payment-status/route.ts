@@ -43,6 +43,13 @@ export async function PATCH(
       return NextResponse.json({ error: "Enrollment request not found." }, { status: 404 });
     }
 
+    const [plan] = await db
+      .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
+      .from(enrollmentTuitionPlans)
+      .where(eq(enrollmentTuitionPlans.name, existing.tuitionPlan))
+      .limit(1);
+
+    const isInstallmentPlan = (plan?.numberOfPayments ?? 1) > 1;
     const now = new Date();
     const updateRequestStatement = db
       .update(enrollmentRequests)
@@ -50,6 +57,10 @@ export async function PATCH(
         isFullyPaid: parsed.data.isFullyPaid,
         paidVerifiedAt: parsed.data.isFullyPaid ? now : null,
         paidVerifiedBy: parsed.data.isFullyPaid ? (userId ?? null) : null,
+        ...(parsed.data.isFullyPaid ? { slotStatus: "CONFIRMED" as const, waitlistedAt: null } : {}),
+        ...(!isInstallmentPlan
+          ? { status: parsed.data.isFullyPaid ? ("ENROLLED" as const) : ("NEW" as const) }
+          : {}),
         updatedAt: now,
       })
       .where(eq(enrollmentRequests.id, existing.id));
@@ -66,12 +77,6 @@ export async function PATCH(
           .where(eq(enrollmentPaymentLinks.enrollmentRequestId, existing.id)),
       ]);
     } else {
-      const [plan] = await db
-        .select({ numberOfPayments: enrollmentTuitionPlans.numberOfPayments })
-        .from(enrollmentTuitionPlans)
-        .where(eq(enrollmentTuitionPlans.name, existing.tuitionPlan))
-        .limit(1);
-
       let lastSequence = plan?.numberOfPayments ?? 0;
       if (lastSequence < 1) {
         const installmentLinks = await db

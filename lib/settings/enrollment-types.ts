@@ -28,6 +28,7 @@ export type EnrollmentScheduleSetting = {
   dayIds: number[];
   startTime: string;
   endTime: string;
+  maxSlots: number;
   active: boolean;
   sortOrder: number;
 };

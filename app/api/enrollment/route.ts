@@ -3,15 +3,22 @@ import { render } from "@react-email/render";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { EnrollmentAcknowledgmentEmail } from "@/app/email-templates/plunk";
+import { EnrollmentWaitlistEmail } from "@/app/email-templates/slot-emails";
 import { parseJsonBody } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
 import {
   enrollmentPaymentLinks,
-  enrollmentRequests,
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { emailPort } from "@/lib/ports";
 import { computeInstallmentAmounts, parseInstallmentDueSessions } from "@/lib/enrollment/payment-links";
+import {
+  computeExpiresAt,
+  expireOverduePaymentLinks,
+  formatDeadlinePht,
+  getPaymentWindowMinutes,
+  insertEnrollmentWithSlot,
+} from "@/lib/enrollment/slots";
 import { enrollmentSubmissionSchema } from "@/lib/enrollment-request/schema";
 import { getActiveEnrollmentSettings } from "@/lib/settings/enrollment";
 import { formatEnrollmentScheduleLabel, formatEnrollmentStartDate } from "@/lib/settings/enrollment-days";
@@ -40,7 +47,18 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
+    try {
+      await expireOverduePaymentLinks(db, request.url);
+    } catch (expiryError) {
+      console.error("Lazy expiry check failed during enrollment submission:", expiryError);
+    }
     const settings = await getActiveEnrollmentSettings();
+    if (!settings.acceptingEnrollments) {
+      return NextResponse.json(
+        { error: "Enrollment is currently closed. Please check back soon." },
+        { status: 403 },
+      );
+    }
     if (!settings.currentBatch) {
       return NextResponse.json({ error: "There is no active enrollment batch." }, { status: 400 });
     }
@@ -84,55 +102,96 @@ export async function POST(request: Request) {
     const initialAmount = isInstallment ? downPaymentAmount : selectedPlan.rate;
 
     const uuid = crypto.randomUUID();
-    const [insertedRequest] = await db
-      .insert(enrollmentRequests)
-      .values({
-        uuid,
-        fullName: values.fullName,
-        email: values.email,
-        mobile: values.mobile,
-        viberWhatsapp: values.contactMethod === "Viber / WhatsApp" && values.hasDifferentViberWhatsapp
-          ? nullableText(values.viberWhatsapp)
-          : null,
-        country: values.country,
-        province: values.province,
-        cityMunicipality: values.cityMunicipality,
-        facebook: values.facebook,
-        currentStatus: values.currentStatus,
-        otherStatusDetails: nullableText(values.otherStatusDetails),
-        occupation: nullableText(values.occupation),
-        course: nullableText(values.course),
-        proficiency: values.proficiency,
-        learningGoal: values.learningGoal,
-        studiedSpanish: values.studiedSpanish === "yes",
-        studyDetails: nullableText(values.studyDetails),
-        schedule: values.schedule,
-        tuitionPlan: values.tuitionPlan,
-        tuitionRate: selectedPlan.rate,
-        paymentMethod: values.paymentMethod,
-        leadSource: values.leadSource,
-        contactMethod: values.contactMethod,
-        notes: nullableText(values.notes),
-        batchId: values.batchId,
-      })
-      .returning({ id: enrollmentRequests.id });
+    const { id: insertedRequestId, slotStatus } = await insertEnrollmentWithSlot(db, {
+      uuid,
+      fullName: values.fullName,
+      email: values.email,
+      mobile: values.mobile,
+      viberWhatsapp: values.contactMethod === "Viber / WhatsApp" && values.hasDifferentViberWhatsapp
+        ? nullableText(values.viberWhatsapp)
+        : null,
+      country: values.country,
+      province: values.province,
+      cityMunicipality: values.cityMunicipality,
+      facebook: values.facebook,
+      currentStatus: values.currentStatus,
+      otherStatusDetails: nullableText(values.otherStatusDetails),
+      occupation: nullableText(values.occupation),
+      course: nullableText(values.course),
+      proficiency: values.proficiency,
+      learningGoal: values.learningGoal,
+      studiedSpanish: values.studiedSpanish === "yes",
+      studyDetails: nullableText(values.studyDetails),
+      schedule: values.schedule,
+      tuitionPlan: values.tuitionPlan,
+      tuitionRate: selectedPlan.rate,
+      paymentMethod: values.paymentMethod,
+      leadSource: values.leadSource,
+      contactMethod: values.contactMethod,
+      notes: nullableText(values.notes),
+      batchId: values.batchId,
+      scheduleId: selectedSchedule.id,
+    });
 
+    const { env } = await getCloudflareContext({ async: true });
+    const emailNotificationsEnabled =
+      (env.EMAIL_NOTIFICATIONS_ENABLED || process.env.EMAIL_NOTIFICATIONS_ENABLED)?.trim() === "true";
+
+    if (slotStatus === "WAITLISTED") {
+      if (emailNotificationsEnabled) {
+        const emailConfig = await emailPort.getConfig();
+        if (!emailConfig.ok) {
+          return NextResponse.json(
+            { error: "Your enrollment was saved to the waitlist, but confirmation email delivery is temporarily unavailable." },
+            { status: 503 },
+          );
+        }
+
+        const firstName = values.fullName.trim().split(/\s+/)[0] || "Student";
+        const waitlistHtml = await render(
+          EnrollmentWaitlistEmail({
+            firstName,
+            fullName: values.fullName.trim(),
+            batchName: settings.currentBatch.name,
+            schedule: values.schedule,
+            tuitionPlan: values.tuitionPlan,
+          }),
+        );
+
+        const sent = await emailPort.send({
+          to: values.email,
+          subject: "Waitlist Confirmation | Academia de Español Rico",
+          body: waitlistHtml,
+          reply: emailConfig.adminEmail,
+        });
+
+        if (!sent) {
+          return NextResponse.json(
+            { error: "Your enrollment was added to the waitlist, but we could not send your confirmation email." },
+            { status: 502 },
+          );
+        }
+      }
+
+      return NextResponse.json({ success: true, uuid, slotStatus: "WAITLISTED" }, { status: 201 });
+    }
+
+    const now = new Date();
+    const paymentWindowMinutes = await getPaymentWindowMinutes(db);
+    const expiresAt = computeExpiresAt(now, paymentWindowMinutes);
     const paymentReferenceId = crypto.randomUUID();
     const [insertedLink] = await db
       .insert(enrollmentPaymentLinks)
       .values({
-        enrollmentRequestId: insertedRequest.id,
+        enrollmentRequestId: insertedRequestId,
         referenceId: paymentReferenceId,
         kind: initialKind,
         sequence: 1,
         amount: initialAmount,
         emailSentAt: null,
+        expiresAt,
       })
       .returning({ id: enrollmentPaymentLinks.id });
-
-    const { env } = await getCloudflareContext({ async: true });
-    const emailNotificationsEnabled =
-      (env.EMAIL_NOTIFICATIONS_ENABLED || process.env.EMAIL_NOTIFICATIONS_ENABLED)?.trim() === "true";
 
     if (emailNotificationsEnabled) {
       const emailConfig = await emailPort.getConfig();
@@ -173,6 +232,7 @@ export async function POST(request: Request) {
           downPaymentFormatted: isInstallment ? formatTuitionRate(downPaymentAmount) : undefined,
           installmentSchedule,
           paymentUrl,
+          paymentDeadlineText: formatDeadlinePht(expiresAt),
         }),
       );
 
@@ -196,7 +256,7 @@ export async function POST(request: Request) {
         .where(eq(enrollmentPaymentLinks.id, insertedLink.id));
     }
 
-    return NextResponse.json({ success: true, uuid }, { status: 201 });
+    return NextResponse.json({ success: true, uuid, slotStatus: "HELD" }, { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Unable to save your enrollment request right now." },

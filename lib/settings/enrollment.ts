@@ -8,6 +8,7 @@ import {
   enrollmentProficiencyOptions,
   enrollmentScheduleDays,
   enrollmentSchedules,
+  enrollmentSlotSettings,
   enrollmentTuitionPlans,
 } from "@/lib/db/schema";
 import { normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
@@ -27,7 +28,7 @@ export type {
 
 export async function getEnrollmentSettings() {
   const db = await getDb();
-  const [tuitionPlans, schedules, scheduleDays, proficiencyLevels, learningReasons, batches] = await Promise.all([
+  const [tuitionPlans, schedules, scheduleDays, proficiencyLevels, learningReasons, batches, slotSettingsRows] = await Promise.all([
     db
       .select()
       .from(enrollmentTuitionPlans)
@@ -52,7 +53,16 @@ export async function getEnrollmentSettings() {
       .select()
       .from(enrollmentBatches)
       .orderBy(desc(enrollmentBatches.id)),
+    db
+      .select({
+        paymentWindowMinutes: enrollmentSlotSettings.paymentWindowMinutes,
+        acceptingEnrollments: enrollmentSlotSettings.acceptingEnrollments,
+      })
+      .from(enrollmentSlotSettings)
+      .limit(1),
   ]);
+  const paymentWindowMinutes = slotSettingsRows[0]?.paymentWindowMinutes ?? 2880;
+  const acceptingEnrollments = slotSettingsRows[0]?.acceptingEnrollments ?? true;
   const activeBatch = batches.find((batch) => batch.active);
   const daysBySchedule = new Map<number, number[]>();
   for (const row of scheduleDays) {
@@ -79,6 +89,7 @@ export async function getEnrollmentSettings() {
       dayIds: normalizeEnrollmentDayIds(daysBySchedule.get(schedule.id) ?? []),
       startTime: schedule.startTime ?? "",
       endTime: schedule.endTime ?? "",
+      maxSlots: schedule.maxSlots,
       active: schedule.active,
       sortOrder: schedule.sortOrder,
     })) satisfies EnrollmentScheduleSetting[],
@@ -103,6 +114,8 @@ export async function getEnrollmentSettings() {
     currentBatch: activeBatch
       ? { id: activeBatch.id, name: activeBatch.name, startDate: activeBatch.startDate ?? "" }
       : null,
+    paymentWindowMinutes,
+    acceptingEnrollments,
   };
 }
 
@@ -129,5 +142,6 @@ export async function getActiveEnrollmentSettings() {
     learningReasons: settings.learningReasons.filter((option) => option.active),
     paymentMethods,
     currentBatch: settings.currentBatch,
+    acceptingEnrollments: settings.acceptingEnrollments,
   };
 }

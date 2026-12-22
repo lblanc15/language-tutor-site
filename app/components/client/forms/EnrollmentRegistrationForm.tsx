@@ -51,6 +51,7 @@ type SubmissionState = {
   error: string;
   succeeded: boolean;
   dialogOpen: boolean;
+  slotStatus: "HELD" | "WAITLISTED";
 };
 
 export const EnrollmentRegistrationForm = () => {
@@ -59,6 +60,7 @@ export const EnrollmentRegistrationForm = () => {
     error: "",
     succeeded: false,
     dialogOpen: false,
+    slotStatus: "HELD",
   });
   const [settings, setSettings] = useState<EnrollmentSettingsState>({
     tuitionPlans: [],
@@ -398,7 +400,8 @@ export const EnrollmentRegistrationForm = () => {
 
       setTurnstileToken("");
       turnstileRef.current?.reset();
-      setSubmission((current) => ({ ...current, succeeded: true, dialogOpen: true }));
+      const nextSlotStatus = payload.slotStatus === "WAITLISTED" ? "WAITLISTED" : "HELD";
+      setSubmission((current) => ({ ...current, succeeded: true, dialogOpen: true, slotStatus: nextSlotStatus }));
     } catch (error) {
       setTurnstileToken("");
       turnstileRef.current?.reset();
@@ -651,10 +654,20 @@ export const EnrollmentRegistrationForm = () => {
               <Check size={24} strokeWidth={3} aria-hidden="true" />
             </div>
             <DialogTitle className="font-body text-lg font-bold text-blue-950">
-              Enrollment request submitted
+              {submission.slotStatus === "WAITLISTED"
+                ? "Added to the waitlist"
+                : "Enrollment request submitted"}
             </DialogTitle>
             <DialogDescription className="font-body text-sm leading-relaxed text-slate-600">
-              Thank you, {values.fullName}. Your enrollment request has been received. An email containing your payment instructions and secure QR payment link will arrive at <span className="font-semibold text-blue-950">{values.email}</span> shortly. Please check your inbox (and spam folder) to complete your payment.
+              {submission.slotStatus === "WAITLISTED" ? (
+                <>
+                  Thank you, {values.fullName}. All slots for your selected schedule are currently reserved, so your request has been placed on our priority waitlist. A confirmation email has been sent to <span className="font-semibold text-blue-950">{values.email}</span>. No payment is required right now — we will email you as soon as a slot opens.
+                </>
+              ) : (
+                <>
+                  Thank you, {values.fullName}. Your enrollment request has been received. An email containing your payment instructions and secure QR payment link will arrive at <span className="font-semibold text-blue-950">{values.email}</span> shortly. Please check your inbox (and spam folder) to complete your payment.
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2 sm:justify-center">

@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminJson } from "@/lib/api/admin";
 import { getDb } from "@/lib/db";
-import { enrollmentScheduleDays, enrollmentSchedules } from "@/lib/db/schema";
+import { enrollmentBatches, enrollmentScheduleDays, enrollmentSchedules } from "@/lib/db/schema";
+import { sendAggregatedSlotsOpenedEmail } from "@/lib/enrollment/slots";
 import { getEnrollmentSettings } from "@/lib/settings/enrollment";
 import { normalizeEnrollmentDayIds } from "@/lib/settings/enrollment-days";
 
@@ -14,6 +15,7 @@ const scheduleDetailsSchema = z.object({
   dayIds: z.array(z.number().int().min(0).max(6)).min(1, "Select at least one class day.").max(7),
   startTime: scheduleTimeSchema,
   endTime: scheduleTimeSchema,
+  maxSlots: z.number().int().min(1, "Enter at least 1 slot.").max(500),
 });
 
 function validateScheduleTimes(startTime: string, endTime: string, context: z.RefinementCtx) {
@@ -77,6 +79,7 @@ export async function POST(request: Request) {
         name: parsed.data.name,
         startTime: parsed.data.startTime,
         endTime: parsed.data.endTime,
+        maxSlots: parsed.data.maxSlots,
         active: true,
         sortOrder: nextSortOrder,
       })
@@ -181,6 +184,7 @@ export async function PATCH(request: Request) {
           name: parsed.data.name,
           startTime: parsed.data.startTime,
           endTime: parsed.data.endTime,
+          maxSlots: parsed.data.maxSlots,
         })
         .where(eq(enrollmentSchedules.id, schedule.id)),
       db
@@ -190,6 +194,28 @@ export async function PATCH(request: Request) {
         .insert(enrollmentScheduleDays)
         .values(dayIds.map((dayId) => ({ scheduleId: schedule.id, dayId }))),
     ]);
+
+    if (parsed.data.maxSlots > schedule.maxSlots) {
+      const [activeBatch] = await db
+        .select({ id: enrollmentBatches.id, name: enrollmentBatches.name })
+        .from(enrollmentBatches)
+        .where(eq(enrollmentBatches.active, true))
+        .limit(1);
+
+      if (activeBatch) {
+        try {
+          await sendAggregatedSlotsOpenedEmail({
+            db,
+            baseUrl: request.url,
+            batchId: activeBatch.id,
+            batchName: activeBatch.name,
+            raisedScheduleIds: [schedule.id],
+          });
+        } catch (emailError) {
+          console.error("Unable to send slots opened email:", emailError);
+        }
+      }
+    }
 
     const updatedSettings = await getEnrollmentSettings();
     return NextResponse.json({ success: true, schedules: updatedSettings.schedules });

@@ -147,6 +147,9 @@ export function EnrollmentSettingsForm({
   learningReasons: initialLearningReasons,
   paymentMethods: initialPaymentMethods,
   batches: initialBatches,
+  initialPaymentWindowMinutes = 2880,
+  initialAcceptingEnrollments = true,
+  slotSummaries = [],
 }: {
   initialSection?: SettingsSection;
   tuitionPlans: TuitionPlan[];
@@ -155,10 +158,18 @@ export function EnrollmentSettingsForm({
   learningReasons: ChoiceOption[];
   paymentMethods: PaymentMethodSetting[];
   batches: EnrollmentBatch[];
+  initialPaymentWindowMinutes?: number;
+  initialAcceptingEnrollments?: boolean;
+  slotSummaries?: Array<{ scheduleId: number; occupied: number; maxSlots: number; waitlisted: number; overCapacity: boolean }>;
 }) {
   const router = useRouter();
   const [batches, setBatches] = useState(initialBatches);
   const [paymentMethods, setPaymentMethods] = useState(initialPaymentMethods);
+  const [paymentWindowMinutes, setPaymentWindowMinutes] = useState(initialPaymentWindowMinutes);
+  const [acceptingEnrollments, setAcceptingEnrollments] = useState(initialAcceptingEnrollments);
+  const slotSummaryByScheduleId = Object.fromEntries(
+    slotSummaries.map((item) => [item.scheduleId, item]),
+  );
   const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false);
   const [paymentMethodDialogMode, setPaymentMethodDialogMode] = useState<"add" | "edit">("add");
   const [paymentMethodDialogTarget, setPaymentMethodDialogTarget] = useState<PaymentMethodSetting | null>(null);
@@ -452,6 +463,55 @@ export function EnrollmentSettingsForm({
     });
   };
 
+  const savePaymentWindowMinutes = (minutes: number) =>
+    runMutation<{ error?: string; paymentWindowMinutes?: number }>({
+      url: "/api/admin/settings/enrollment/slot-window",
+      method: "PATCH",
+      payload: { paymentWindowMinutes: minutes },
+      actionKey: "slot-window-minutes",
+      toastId: "enrollment-slot-window",
+      fallbackError: "Unable to save the payment deadline.",
+      networkError: "Unable to save the payment deadline. Please try again.",
+      successMessage: "Payment deadline updated.",
+      validateResponse: (result) => typeof result?.paymentWindowMinutes === "number",
+      onSuccess: (result) => {
+        setPaymentWindowMinutes(result.paymentWindowMinutes!);
+      },
+    });
+
+  const toggleAcceptingEnrollments = () => {
+    const nextValue = !acceptingEnrollments;
+    void runMutation<{ error?: string; acceptingEnrollments?: boolean }>({
+      url: "/api/admin/settings/enrollment/slot-window",
+      method: "PATCH",
+      payload: { acceptingEnrollments: nextValue },
+      actionKey: "toggle-accepting-enrollments",
+      toastId: "enrollment-accepting-toggle",
+      fallbackError: "Unable to update enrollment availability.",
+      networkError: "Unable to update enrollment availability. Please try again.",
+      successMessage: nextValue
+        ? "Enrollment is now open to the public."
+        : "Enrollment is now closed to the public.",
+      validateResponse: (result) => typeof result?.acceptingEnrollments === "boolean",
+      onSuccess: (result) => {
+        setAcceptingEnrollments(result.acceptingEnrollments!);
+      },
+    });
+  };
+
+  const saveScheduleGeneralSettings = async (updates: {
+    batchStartDate?: { batchId: number; startDate: string };
+    paymentWindowMinutes?: number;
+  }) => {
+    if (updates.batchStartDate) {
+      const ok = await saveBatchStartDate(updates.batchStartDate.batchId, updates.batchStartDate.startDate);
+      if (!ok) return;
+    }
+    if (typeof updates.paymentWindowMinutes === "number") {
+      await savePaymentWindowMinutes(updates.paymentWindowMinutes);
+    }
+  };
+
   const activateBatch = (batchId: number) =>
     runMutation<{ error?: string; batches?: EnrollmentBatch[] }>({
       url: "/api/admin/settings/enrollment/batch",
@@ -637,7 +697,7 @@ export function EnrollmentSettingsForm({
       dispatch({ type: "open-editor", item: {
         type: "schedule",
         isNew: true,
-        value: { id: Date.now(), name: "", dayIds: [], startTime: "", endTime: "", active: true, sortOrder: schedules.length },
+        value: { id: Date.now(), name: "", dayIds: [], startTime: "", endTime: "", maxSlots: 10, active: true, sortOrder: schedules.length },
       } });
     } else {
       const category: ChoiceCategory = selectedSection === "proficiency" ? "proficiency" : "learningReason";
@@ -888,9 +948,13 @@ export function EnrollmentSettingsForm({
     }
 
     if (editingItem.type === "schedule") {
-      const { dayIds, startTime, endTime } = editingItem.value;
+      const { dayIds, startTime, endTime, maxSlots } = editingItem.value;
       if (trimmedName.length > 150) {
         dispatch({ type: "editor-error", error: "Schedule names must be 150 characters or fewer." });
+        return;
+      }
+      if (!Number.isInteger(maxSlots) || maxSlots < 1 || maxSlots > 500) {
+        dispatch({ type: "editor-error", error: "Enter a required slot limit between 1 and 500." });
         return;
       }
       if (dayIds.length === 0) {
@@ -910,8 +974,8 @@ export function EnrollmentSettingsForm({
         url: "/api/admin/settings/enrollment/schedule",
         method: editingItem.isNew ? "POST" : "PATCH",
         payload: editingItem.isNew
-          ? { name: trimmedName, dayIds, startTime, endTime }
-          : { action: "update", scheduleId: editingItem.value.id, name: trimmedName, dayIds, startTime, endTime },
+          ? { name: trimmedName, dayIds, startTime, endTime, maxSlots }
+          : { action: "update", scheduleId: editingItem.value.id, name: trimmedName, dayIds, startTime, endTime, maxSlots },
         actionKey: "editor-save",
         toastId: "enrollment-schedule-save",
         fallbackError: "Unable to save the class schedule.",
@@ -948,6 +1012,43 @@ export function EnrollmentSettingsForm({
           aria-busy={saving}
           className="m-0 min-w-0 border-0 p-0 [&_button:disabled]:opacity-100"
         >
+          <div className={`mb-5 flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+            acceptingEnrollments
+              ? "border-emerald-200 bg-emerald-50/60"
+              : "border-amber-200 bg-amber-50/70"
+          }`}>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className={`size-2 rounded-full ${acceptingEnrollments ? "bg-emerald-600" : "bg-amber-600"}`} aria-hidden="true" />
+                <p className="font-heading text-sm font-bold text-blue-950">
+                  {acceptingEnrollments ? "Accepting enrollment requests" : "Enrollment is paused"}
+                </p>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {acceptingEnrollments
+                  ? "The public enrollment form and registration buttons are currently live."
+                  : "The public enrollment form is hidden and displays a closed notice while you configure settings."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={toggleAcceptingEnrollments}
+              className={`h-8 shrink-0 rounded-lg px-3 text-xs font-semibold ${
+                acceptingEnrollments
+                  ? "border-slate-300 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                  : "border-emerald-300 bg-emerald-700 text-white hover:bg-emerald-800"
+              }`}
+            >
+              {savingAction === "toggle-accepting-enrollments"
+                ? "Updating..."
+                : acceptingEnrollments
+                  ? "Close enrollment"
+                  : "Open enrollment"}
+            </Button>
+          </div>
           <div className="grid gap-5 lg:grid-cols-3">
             <nav aria-label="Enrollment settings categories" className="space-y-2 lg:col-span-1">
               {settingsSectionOrder.map((section) => {
@@ -1038,6 +1139,8 @@ export function EnrollmentSettingsForm({
                   <SchedulesSettingsSection
                     schedules={schedules}
                     activeBatch={batches.find((batch) => batch.active) ?? null}
+                    paymentWindowMinutes={paymentWindowMinutes}
+                    slotSummaryByScheduleId={slotSummaryByScheduleId}
                     saving={saving}
                     savingAction={savingAction}
                     onEdit={(schedule) => dispatch({ type: "open-editor", item: { type: "schedule", isNew: false, value: { ...schedule, dayIds: [...schedule.dayIds] } } })}
@@ -1047,7 +1150,7 @@ export function EnrollmentSettingsForm({
                       if (schedule) openDeleteDialog({ type: "schedule", id });
                     }}
                     onReorder={(sourceId, targetId) => reorderSettings("schedules", sourceId, targetId)}
-                    onSaveBatchStartDate={(batchId, startDate) => void saveBatchStartDate(batchId, startDate)}
+                    onSaveScheduleSettings={(updates) => void saveScheduleGeneralSettings(updates)}
                   />
                 )}
 
